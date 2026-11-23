@@ -4,6 +4,7 @@ namespace App\Livewire\Logistik;
 
 use App\Models\House;
 use App\Models\Material;
+use App\Models\MaterialLoss;
 use App\Models\MaterialUsage;
 use App\Models\InventoryAdjustment;
 use App\Models\InventoryTransfer;
@@ -206,9 +207,13 @@ class MaterialLog extends Component
                 $material = Material::lockForUpdate()->findOrFail($receipt->material_id);
                 $directUsedQuantity = (float) MaterialUsage::where('stock_in_id', $receipt->id)
                     ->whereNull('voided_at')->lockForUpdate()->sum('quantity');
+                $lostQuantity = (float) MaterialLoss::where('stock_in_id', $receipt->id)
+                    ->whereNull('voided_at')->lockForUpdate()->sum('quantity');
                 $transferredQuantity = (float) InventoryTransfer::where('source_stock_in_id', $receipt->id)->sum('quantity');
                 $batchIds = $this->downstreamBatchIds($receipt);
                 $usages = MaterialUsage::whereIn('stock_in_id', $batchIds)
+                    ->whereNull('voided_at')->lockForUpdate()->get();
+                $losses = MaterialLoss::whereIn('stock_in_id', $batchIds)
                     ->whereNull('voided_at')->lockForUpdate()->get();
                 $reservedQuantity = $receipt->reservedQuantityForUpdate();
                 $oldQuantity = (float) $receipt->quantity;
@@ -223,12 +228,12 @@ class MaterialLog extends Component
                 if (($quantityChanged || $priceChanged || $warehouseChanged) && trim($this->receiptReason) === '') {
                     throw new \RuntimeException('Isi alasan jika mengubah jumlah, harga, atau gudang.');
                 }
-                if ($warehouseChanged && ($directUsedQuantity > 0 || $transferredQuantity > 0 || $reservedQuantity > 0)) {
-                    throw new \RuntimeException('Gudang tidak dapat diubah setelah stok digunakan atau dicadangkan.');
+                if ($warehouseChanged && ($directUsedQuantity > 0 || $transferredQuantity > 0 || $reservedQuantity > 0 || $lostQuantity > 0)) {
+                    throw new \RuntimeException('Gudang tidak dapat diubah setelah stok digunakan, hilang, atau dicadangkan.');
                 }
                 $newRemaining = round((float) $receipt->remaining_quantity + $quantityDelta, 2);
-                if ($newQuantity + 0.001 < $directUsedQuantity + $transferredQuantity + $reservedQuantity || $newRemaining + 0.001 < $reservedQuantity) {
-                    throw new \RuntimeException('Jumlah baru tidak boleh lebih kecil dari stok yang sudah digunakan, dipindahkan, atau dicadangkan.');
+                if ($newQuantity + 0.001 < $directUsedQuantity + $transferredQuantity + $reservedQuantity + $lostQuantity || $newRemaining + 0.001 < $reservedQuantity) {
+                    throw new \RuntimeException('Jumlah baru tidak boleh lebih kecil dari stok yang sudah digunakan, hilang, dipindahkan, atau dicadangkan.');
                 }
 
                 $reason = trim($this->receiptReason);
@@ -276,6 +281,13 @@ class MaterialLog extends Component
                             'delta' => $costDelta, 'reason' => $reason,
                         ]);
                         $affectedHouseCost += $costDelta;
+                    }
+
+                    foreach ($losses as $loss) {
+                        $loss->update([
+                            'unit_price' => $newPrice,
+                            'total_cost' => round((float) $loss->quantity * $newPrice, 2),
+                        ]);
                     }
                 }
                 if ($warehouseChanged) {
@@ -344,9 +356,10 @@ class MaterialLog extends Component
                 $receipt = StockIn::where('entry_type', 'receipt')->lockForUpdate()->findOrFail($this->cancelReceiptId);
                 $this->ensureReceiptWarehouseAccess($receipt);
                 if (MaterialUsage::where('stock_in_id', $receipt->id)->whereNull('voided_at')->exists()
+                    || MaterialLoss::where('stock_in_id', $receipt->id)->whereNull('voided_at')->exists()
                     || InventoryTransfer::where('source_stock_in_id', $receipt->id)->exists()
                     || $receipt->reservedQuantityForUpdate() > 0) {
-                    throw new \RuntimeException('Barang masuk hanya dapat dibatalkan sebelum stok digunakan, dipindahkan, atau dicadangkan.');
+                    throw new \RuntimeException('Barang masuk hanya dapat dibatalkan sebelum stok digunakan, dicatat hilang, dipindahkan, atau dicadangkan.');
                 }
 
                 $remaining = (float) $receipt->remaining_quantity;
@@ -478,6 +491,7 @@ class MaterialLog extends Component
             ->addSelect(DB::raw('(SELECT COALESCE(SUM(mu.quantity), 0) FROM material_usages mu WHERE mu.stock_in_id = material_usages.stock_in_id AND mu.voided_at IS NULL) as used_quantity'))
             ->addSelect(DB::raw('0 as reserved_quantity'))
             ->addSelect(DB::raw('0 as transferred_quantity'))
+            ->addSelect(DB::raw('0 as lost_quantity'))
             ->addSelect(DB::raw('0 as price_correction_count'))
             ->when(in_array(auth()->user()->role, ['logistik', 'pengawas'], true), fn ($q) => $q->whereIn('houses.cluster_id', auth()->user()->scopedClusterIds()))
             ->when(auth()->user()?->canAccessAllWarehouses() === false, fn ($q) => $q->whereIn(DB::raw('COALESCE(stock_ins.warehouse_id, materials.warehouse_id)'), auth()->user()->scopedWarehouseIds()))
@@ -517,6 +531,7 @@ class MaterialLog extends Component
             ->addSelect(DB::raw('(SELECT COALESCE(SUM(mu.quantity), 0) FROM material_usages mu WHERE mu.stock_in_id = stock_ins.id AND mu.voided_at IS NULL) as used_quantity'))
             ->addSelect(DB::raw("(SELECT COALESCE(SUM(mtr.quantity), 0) FROM material_tool_requests mtr WHERE mtr.stock_in_id = stock_ins.id AND mtr.type = 'material' AND mtr.status = 'pending') as reserved_quantity"))
             ->addSelect(DB::raw('(SELECT COALESCE(SUM(it.quantity), 0) FROM inventory_transfers it WHERE it.source_stock_in_id = stock_ins.id) as transferred_quantity'))
+            ->addSelect(DB::raw('(SELECT COALESCE(SUM(ml.quantity), 0) FROM material_losses ml WHERE ml.stock_in_id = stock_ins.id AND ml.voided_at IS NULL) as lost_quantity'))
             ->addSelect(DB::raw("(SELECT COUNT(*) FROM inventory_adjustments ia WHERE ia.adjustable_type = '".addslashes((new StockIn)->getMorphClass())."' AND ia.adjustable_id = stock_ins.id AND ia.field = 'unit_price') as price_correction_count"))
             ->join('materials', 'stock_ins.material_id', '=', 'materials.id')
             ->leftJoin('warehouses as receipt_warehouse', DB::raw('COALESCE(stock_ins.warehouse_id, materials.warehouse_id)'), '=', 'receipt_warehouse.id')
@@ -573,6 +588,9 @@ class MaterialLog extends Component
             ? (float) InventoryTransfer::where('source_stock_in_id', $activeReceipt->id)->sum('quantity')
             : 0;
         $activeReceiptReserved = $activeReceipt ? (float) $activeReceipt->reservations()->sum('quantity') : 0;
+        $activeReceiptLost = $activeReceipt
+            ? (float) MaterialLoss::where('stock_in_id', $activeReceipt->id)->whereNull('voided_at')->sum('quantity')
+            : 0;
         $receiptHistory = collect();
         $historyReceipt = null;
         if ($this->showReceiptHistoryModal && $this->historyReceiptId) {
@@ -592,7 +610,7 @@ class MaterialLog extends Component
 
         $records = $this->buildCombinedRecords();
 
-        return view('livewire.logistik.material-log', compact('records', 'houses', 'suppliers', 'warehouses', 'receiptHistory', 'historyReceipt', 'activeReceipt', 'activeReceiptUsed', 'activeReceiptTransferred', 'activeReceiptReserved'))
+        return view('livewire.logistik.material-log', compact('records', 'houses', 'suppliers', 'warehouses', 'receiptHistory', 'historyReceipt', 'activeReceipt', 'activeReceiptUsed', 'activeReceiptTransferred', 'activeReceiptReserved', 'activeReceiptLost'))
             ->layout('layouts.app', ['title' => 'Catatan Material']);
     }
 }

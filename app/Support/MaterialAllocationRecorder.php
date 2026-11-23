@@ -31,7 +31,7 @@ final class MaterialAllocationRecorder
     ): MaterialUsage {
         $actorId = $actor?->id ?? auth()->id();
 
-        return MaterialUsage::create([
+        $usage = MaterialUsage::create([
             'transaction_code' => 'KLR-'.Str::ulid(),
             'house_id' => $house->id,
             'material_id' => $material->id,
@@ -46,6 +46,10 @@ final class MaterialAllocationRecorder
             'proof_image' => $proofPath,
             'is_warranty' => $house->status === 'selesai' && $house->canReceiveAllocations(),
         ]);
+
+        $house->syncStageFromNotes($notes);
+
+        return $usage;
     }
 
     /**

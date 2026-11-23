@@ -183,7 +183,7 @@
                                 <x-sortable-th field="warehouse" :sort="$sort">Gudang</x-sortable-th>
                             @endif
                             <x-sortable-th field="date" :sort="$sort" class="data-date">Tanggal Masuk</x-sortable-th>
-                            <th class="text-end" style="width: 150px;">Aksi</th>
+                            <th class="text-end" style="width: 245px;">Aksi</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -228,6 +228,9 @@
                             </td>
                             <td class="text-end">
                                 <div class="btn-group btn-group-sm data-row-actions d-none d-md-inline-flex">
+                                    @if (in_array(auth()->user()->role, ['admin', 'logistik'], true) && $batch->entry_type !== 'cancelled' && (float) $batch->available_quantity > 0)
+                                        <button type="button" wire:click.stop="openLossModal({{ $batch->id }})" class="btn log-row-action log-row-action--quiet text-nowrap">Koreksi / Hilang</button>
+                                    @endif
                                     <button type="button" wire:click="edit({{ $material->id }})" class="btn log-row-action log-row-action--quiet">Edit</button>
                                     <button type="button" wire:click.stop="confirm('delete', {{ $material->id }}, 'Hapus Material?', 'Apakah Anda yakin ingin menghapus material ini? Seluruh data stok terkait akan dihapus permanen.')" wire:loading.attr="disabled" class="btn log-row-action log-row-action--danger">Hapus</button>
                                 </div>
@@ -236,6 +239,9 @@
                                         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="3" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="8" cy="13" r="1.25"/></svg>
                                     </button>
                                     <div class="dropdown-menu dropdown-menu-end data-actions-menu">
+                                        @if (in_array(auth()->user()->role, ['admin', 'logistik'], true) && $batch->entry_type !== 'cancelled' && (float) $batch->available_quantity > 0)
+                                            <button type="button" wire:click.stop="openLossModal({{ $batch->id }})" class="dropdown-item">Koreksi / Hilang</button>
+                                        @endif
                                         @if($material->image)
                                             <button type="button" wire:click.stop="showMaterialImage({{ $material->id }})" class="dropdown-item">Lihat foto</button>
                                         @endif
@@ -827,6 +833,136 @@
                         <button type="button" class="btn btn-success fw-semibold px-4" x-on:click="close()">Tutup & Selesai</button>
                     @endif
                 </div>
+            </div>
+        </div>
+    </div>
+    @endteleport
+    @endif
+
+    <!-- Loss / Batch Stock Correction Modal -->
+    @if($showLossModal && $lossBatch)
+    @teleport('body')
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);" aria-modal="true" role="dialog" aria-labelledby="material-loss-title"
+        x-data="{
+            opener: document.activeElement,
+            init() { this.$nextTick(() => this.focusables()[0]?.focus()); },
+            focusables() { return [...this.$refs.dialog.querySelectorAll('button, input, select, textarea, a[href]')].filter(element => !element.disabled && element.offsetParent !== null); },
+            close() {
+                const opener = this.opener;
+                this.$wire.set('showLossModal', false);
+                window.setTimeout(() => opener?.focus(), 80);
+            },
+            trap(event) {
+                const items = this.focusables();
+                if (!items.length) return;
+                const first = items[0];
+                const last = items[items.length - 1];
+                if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+                if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+            }
+        }"
+        x-ref="dialog"
+        @keydown.escape.stop="close()"
+        @keydown.tab="trap($event)"
+    >
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+            <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                <div class="modal-header border-bottom py-3 px-4">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="d-inline-flex align-items-center justify-content-center rounded-circle bg-warning-subtle text-warning p-2" style="width: 32px; height: 32px;">
+                            <svg width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M8.982 1.566a1.13 1.13 0 0 0-1.96 0L.165 13.233c-.457.778.091 1.767.98 1.767h13.713c.889 0 1.438-.99.98-1.767zM8 5c.535 0 .954.462.9.995l-.35 3.507a.552.552 0 0 1-1.1 0L7.1 5.995A.905.905 0 0 1 8 5m.002 6a1 1 0 1 1 0 2 1 1 0 0 1 0-2"/></svg>
+                        </span>
+                        <h5 id="material-loss-title" class="modal-title font-outfit fw-bold text-body mb-0">Koreksi Stok / Material Hilang</h5>
+                    </div>
+                    <button type="button" class="btn-close btn-close-icon" x-on:click="close()" aria-label="Tutup dialog koreksi hilang"><svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#i-x"/></svg></button>
+                </div>
+                <form wire:submit="saveMaterialLoss">
+                    <div class="modal-body p-4">
+                        <div class="card bg-body-tertiary border p-3 rounded-3 mb-3">
+                            <div class="row g-3 small">
+                                <div class="col-md-5">
+                                    <span class="text-secondary d-block extra-small text-uppercase fw-bold mb-1">Material</span>
+                                    <div class="d-flex flex-wrap align-items-baseline gap-1">
+                                        <span class="fw-bold text-body">{{ $lossBatch->material?->name }}</span>
+                                        @if ($lossBatch->material?->code)
+                                            <span class="font-mono text-secondary small text-nowrap">{{ $lossBatch->material->code }}</span>
+                                        @endif
+                                    </div>
+                                </div>
+                                <div class="col-md-7">
+                                    <span class="text-secondary d-block extra-small text-uppercase fw-bold mb-1">Kode Batch</span>
+                                    <div class="d-flex flex-wrap align-items-baseline gap-1">
+                                        <span class="font-mono fw-semibold text-body text-nowrap">{{ $lossBatch->entry_code }}</span>
+                                        <span class="text-secondary small text-nowrap">({{ $lossBatch->warehouse?->name ?? $lossBatch->material?->warehouse?->name ?? '-' }})</span>
+                                    </div>
+                                </div>
+                                <div class="col-6 col-md-4">
+                                    <span class="text-secondary d-block extra-small text-uppercase fw-bold mb-1 text-nowrap">Harga Satuan Batch</span>
+                                    <span class="font-mono fw-semibold text-body text-nowrap">Rp {{ number_format((float) $lossBatch->unit_price, 0, ',', '.') }}</span>
+                                </div>
+                                <div class="col-6 col-md-4">
+                                    <span class="text-secondary d-block extra-small text-uppercase fw-bold mb-1 text-nowrap">Sisa Tersedia</span>
+                                    <span class="font-mono fw-bold text-success text-nowrap">{{ rtrim(rtrim(number_format((float) $lossBatch->available_quantity, 2, ',', '.'), '0'), ',') }} {{ $lossBatch->material?->unit }}</span>
+                                </div>
+                                <div class="col-12 col-md-4">
+                                    <span class="text-secondary d-block extra-small text-uppercase fw-bold mb-1 text-nowrap">Estimasi Kerugian</span>
+                                    <span class="font-mono fw-bold text-danger text-nowrap">Rp {{ number_format(max(0, (float) (is_numeric($lossQuantity) ? $lossQuantity : 0)) * (float) $lossBatch->unit_price, 0, ',', '.') }}</span>
+                                </div>
+                            </div>
+                            @if ($lossBatchUsed > 0)
+                                <div class="mt-3 pt-2 border-top extra-small text-secondary">
+                                    Batch ini sudah dialokasikan sebanyak <strong class="text-body font-mono">{{ rtrim(rtrim(number_format($lossBatchUsed, 2, ',', '.'), '0'), ',') }} {{ $lossBatch->material?->unit }}</strong>; sisa stok bebas tetap dapat dikoreksi sebagai material hilang.
+                                </div>
+                            @endif
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-sm-6">
+                                <label for="loss-quantity" class="form-label font-semibold small text-secondary">Jumlah Hilang ({{ $lossBatch->material?->unit }}) <span class="text-danger">*</span></label>
+                                <input id="loss-quantity" type="number" step="0.01" min="0.01" max="{{ (float) $lossBatch->available_quantity }}" wire:model.live.debounce.200ms="lossQuantity" class="form-control font-mono fw-bold" style="min-height: 44px;" placeholder="0" />
+                                @error('lossQuantity') <span class="text-danger extra-small d-block mt-1">{{ $message }}</span> @enderror
+                            </div>
+                            <div class="col-sm-6">
+                                <label for="loss-date" class="form-label font-semibold small text-secondary">Tanggal Kejadian <span class="text-danger">*</span></label>
+                                <input id="loss-date" type="date" wire:model="lossDate" max="{{ now()->toDateString() }}" class="form-control font-mono" style="min-height: 44px;" />
+                                @error('lossDate') <span class="text-danger extra-small d-block mt-1">{{ $message }}</span> @enderror
+                            </div>
+                            <div class="col-12">
+                                <label for="loss-cluster" class="form-label font-semibold small text-secondary">Bebankan ke Cluster <span class="text-danger">*</span></label>
+                                <select id="loss-cluster" wire:model.live="lossClusterId" class="form-select" style="min-height: 44px;" @disabled((bool) auth()->user()?->soleClusterId())>
+                                    <option value="">Pilih Cluster</option>
+                                    @foreach ($lossClusters as $clusterOption)
+                                        <option value="{{ $clusterOption->id }}">{{ $clusterOption->name }}</option>
+                                    @endforeach
+                                </select>
+                                @error('lossClusterId') <span class="text-danger extra-small d-block mt-1">{{ $message }}</span> @enderror
+                            </div>
+                            <div class="col-12">
+                                <label for="loss-reason" class="form-label font-semibold small text-secondary">Alasan / Keterangan <span class="text-danger">*</span></label>
+                                <textarea id="loss-reason" wire:model="lossReason" rows="2" class="form-control" placeholder="Contoh: Sisa 2 lembar hilang setelah pemasangan blok A-01"></textarea>
+                                @error('lossReason') <span class="text-danger extra-small d-block mt-1">{{ $message }}</span> @enderror
+                            </div>
+                        </div>
+
+                        @if ($lossPreview)
+                            <div class="alert alert-warning mt-3 mb-0 small" role="status">
+                                <strong>Aturan Batch Termahal:</strong> Material ini sudah memiliki catatan hilang di cluster tersebut pada batch <span class="font-mono fw-semibold">{{ $lossPreview['other_entry_code'] }}</span> (Rp {{ number_format($lossPreview['other_batch_cost'], 0, ',', '.') }}).
+                                @if ($lossPreview['will_be_counted'])
+                                    Stok tetap dikurangi, dan karena batch ini lebih mahal (Rp {{ number_format($lossPreview['projected_cost'], 0, ',', '.') }}), kerugian cluster akan dihitung dari batch ini.
+                                @else
+                                    Stok tetap dikurangi, namun biaya cluster tetap hanya menghitung batch termahal (Rp {{ number_format($lossPreview['other_batch_cost'], 0, ',', '.') }}).
+                                @endif
+                            </div>
+                        @endif
+                    </div>
+                    <div class="modal-footer border-top bg-body-tertiary rounded-bottom-4 py-3 px-4 d-flex justify-content-end gap-2">
+                        <button type="button" class="btn btn-secondary fw-semibold px-3" style="min-height: 44px;" x-on:click="close()">Batal</button>
+                        <button type="submit" class="btn btn-success fw-semibold px-4" style="min-height: 44px;" wire:loading.attr="disabled" wire:target="saveMaterialLoss">
+                            <span wire:loading.remove wire:target="saveMaterialLoss">Simpan Koreksi</span>
+                            <span wire:loading wire:target="saveMaterialLoss">Menyimpan…</span>
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
     </div>

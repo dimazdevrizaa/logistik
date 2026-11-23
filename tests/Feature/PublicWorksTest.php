@@ -297,13 +297,16 @@ class PublicWorksTest extends TestCase
             ->assertSee($pwA->house_code)
             ->assertDontSee($pwB->house_code);
 
-        // Logistik assigned to Cluster A can finish Pekerjaan Umum in Cluster B
+        // Logistik and Admin cannot finish Pekerjaan Umum (Selesaikan feature is disabled for Pekerjaan Umum)
         Livewire::test(HouseFinish::class, ['house' => $pwB])
-            ->assertSee('pekerjaan umum masuk masa garansi')
-            ->call('processCompletion')
-            ->assertHasNoErrors();
+            ->assertForbidden();
+        $this->assertSame('pembangunan', $pwB->fresh()->status);
 
-        $this->assertSame('selesai', $pwB->fresh()->status);
+        $this->actingAs($admin);
+        Livewire::test(HouseFinish::class, ['house' => $pwB])
+            ->assertForbidden();
+        $this->get(route('logistik.house-finish', $pwB))
+            ->assertForbidden();
 
         // Keuangan can view HouseCostDetail for Pekerjaan Umum and search cluster by public work name
         $this->actingAs($keuangan);
@@ -348,7 +351,115 @@ class PublicWorksTest extends TestCase
             ->assertForbidden();
 
         Livewire::test(\App\Livewire\Logistik\HouseDetail::class, ['house' => $publicWork])
-            ->call('openStageModal')
+            ->set('newStageName', 'Tahap Ilegal')
+            ->call('saveStages')
             ->assertForbidden();
+    }
+
+    public function test_public_works_disables_selesaikan_feature_while_residential_house_keeps_it(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $cluster = Cluster::create(['name' => 'Cluster Infrastruktur']);
+        $publicWork = House::factory()->create([
+            'name' => 'Drainase Timur',
+            'category' => House::CATEGORY_PUBLIC_WORK,
+            'cluster_id' => $cluster->id,
+            'status' => 'pembangunan',
+        ]);
+        $residentialHouse = House::factory()->create([
+            'name' => 'Blok R-01',
+            'category' => House::CATEGORY_HOUSE,
+            'cluster_id' => $cluster->id,
+            'status' => 'pembangunan',
+        ]);
+
+        $this->actingAs($admin);
+
+        // Detail Pekerjaan Umum hides Selesaikan action and finish route link
+        Livewire::test(\App\Livewire\Logistik\HouseDetail::class, ['house' => $publicWork])
+            ->assertDontSee('Selesaikan Pekerjaan')
+            ->assertDontSee('Selesaikan Rumah')
+            ->assertDontSee(route('logistik.house-finish', $publicWork));
+
+        // Residential House still renders Selesaikan Rumah action
+        Livewire::test(\App\Livewire\Logistik\HouseDetail::class, ['house' => $residentialHouse])
+            ->assertSee('Selesaikan Rumah')
+            ->assertSee(route('logistik.house-finish', $residentialHouse));
+
+        // Direct HTTP GET and Livewire mount/processCompletion for Pekerjaan Umum return 403
+        $this->get(route('logistik.house-finish', $publicWork))->assertForbidden();
+        Livewire::test(HouseFinish::class, ['house' => $publicWork])->assertForbidden();
+
+        // Status "selesai" is absent and rejected on Pekerjaan Umum form & filter
+        Livewire::test(Houses::class, ['category' => House::CATEGORY_PUBLIC_WORK])
+            ->assertDontSee('<option value="selesai">', false)
+            ->call('create')
+            ->set('name', 'Pekerjaan Selesai Ilegal')
+            ->set('cluster_id', (string) $cluster->id)
+            ->set('cluster_name', $cluster->name)
+            ->set('status', 'selesai')
+            ->call('save')
+            ->assertHasErrors(['status']);
+    }
+
+    public function test_public_works_does_not_have_warranty_feature_while_residential_house_keeps_it(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $cluster = Cluster::create(['name' => 'Cluster Tanpa Garansi PU']);
+
+        $finishedPublicWork = House::factory()->create([
+            'name' => 'Drainase Legacy Selesai',
+            'category' => House::CATEGORY_PUBLIC_WORK,
+            'cluster_id' => $cluster->id,
+            'status' => 'selesai',
+            'warranty_expires_at' => now()->addYear(),
+        ]);
+
+        $activePublicWork = House::factory()->create([
+            'name' => 'Drainase Aktif',
+            'category' => House::CATEGORY_PUBLIC_WORK,
+            'cluster_id' => $cluster->id,
+            'status' => 'pembangunan',
+        ]);
+
+        $warrantyHouse = House::factory()->create([
+            'name' => 'Blok G-01',
+            'category' => House::CATEGORY_HOUSE,
+            'cluster_id' => $cluster->id,
+            'status' => 'selesai',
+            'warranty_expires_at' => now()->addYear(),
+        ]);
+
+        // Model/allocation level: public work never enters warranty or becomes eligible via warranty
+        $this->assertFalse($finishedPublicWork->isUnderWarranty());
+        $this->assertFalse($finishedPublicWork->canReceiveAllocations());
+        $this->assertTrue($warrantyHouse->isUnderWarranty());
+        $this->assertTrue($warrantyHouse->canReceiveAllocations());
+
+        $eligibleIds = House::eligibleForAllocation()->pluck('id')->all();
+        $this->assertNotContains($finishedPublicWork->id, $eligibleIds);
+        $this->assertContains($activePublicWork->id, $eligibleIds);
+        $this->assertContains($warrantyHouse->id, $eligibleIds);
+
+        $this->actingAs($admin);
+
+        // Detail Pekerjaan Umum hides warranty KPI, footer, tabs, and normalizes warranty-* tabs
+        Livewire::test(\App\Livewire\Logistik\HouseDetail::class, ['house' => $activePublicWork])
+            ->assertDontSee('Biaya Material Garansi')
+            ->assertDontSee('Akumulasi material normal dan masa garansi')
+            ->assertDontSee('Catatan garansi')
+            ->assertDontSee('Catatan lama')
+            ->assertSee('Akumulasi seluruh penggunaan material')
+            ->set('activeTab', 'warranty-material')
+            ->assertSet('activeTab', 'material')
+            ->set('activeTab', 'warranty-tool')
+            ->assertSet('activeTab', 'tool');
+
+        // Residential house under warranty keeps all warranty UI elements
+        Livewire::test(\App\Livewire\Logistik\HouseDetail::class, ['house' => $warrantyHouse])
+            ->assertSee('Masa garansi sampai')
+            ->assertSee('Biaya Material Garansi')
+            ->assertSee('Catatan garansi')
+            ->assertSee('Catatan lama');
     }
 }

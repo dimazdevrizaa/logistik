@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Exports\ClusterCostsExport;
 use App\Exports\ClusterMaterialExport;
+use App\Exports\ClusterMaterialLossExport;
 use App\Exports\ClusterToolExport;
 use App\Exports\ClusterVendorRentalExport;
 use App\Exports\ClusterVendorServiceExport;
@@ -24,7 +25,7 @@ class ClusterCostsExportTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_cluster_costs_export_has_exactly_five_sheets_and_no_individual_house_sheets(): void
+    public function test_cluster_costs_export_has_exactly_six_sheets_and_no_individual_house_sheets(): void
     {
         $cluster = Cluster::create(['name' => 'Cluster A']);
         $otherCluster = Cluster::create(['name' => 'Cluster B']);
@@ -61,18 +62,20 @@ class ClusterCostsExportTest extends TestCase
         $export = new ClusterCostsExport($cluster);
         $sheets = $export->sheets();
 
-        $this->assertCount(5, $sheets);
+        $this->assertCount(6, $sheets);
         $this->assertInstanceOf(HouseListExport::class, $sheets[0]);
         $this->assertInstanceOf(ClusterMaterialExport::class, $sheets[1]);
         $this->assertInstanceOf(ClusterToolExport::class, $sheets[2]);
         $this->assertInstanceOf(ClusterVendorServiceExport::class, $sheets[3]);
         $this->assertInstanceOf(ClusterVendorRentalExport::class, $sheets[4]);
+        $this->assertInstanceOf(ClusterMaterialLossExport::class, $sheets[5]);
 
         $this->assertEquals('Cluster A', $sheets[0]->title());
         $this->assertEquals('Material', $sheets[1]->title());
         $this->assertEquals('Peminjaman Alat', $sheets[2]->title());
         $this->assertEquals('Jasa Vendor', $sheets[3]->title());
         $this->assertEquals('Sewa Alat Vendor', $sheets[4]->title());
+        $this->assertEquals('Kerugian Material', $sheets[5]->title());
     }
 
     public function test_cluster_breakdown_sheets_scope_data_to_cluster(): void

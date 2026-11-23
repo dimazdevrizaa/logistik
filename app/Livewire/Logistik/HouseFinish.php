@@ -114,14 +114,14 @@ class HouseFinish extends Component
 
     public function mount(House $house)
     {
+        abort_if($house->isPublicWork(), 403);
         $user = auth()->user();
-        abort_unless($user && (($house->isPublicWork() && $user->role === 'logistik') || $house->isAccessibleBy($user)), 403);
+        abort_unless($user && $house->isAccessibleBy($user), 403);
         $this->house = $house;
 
         // Redirect if already selesai
         if ($house->status === 'selesai') {
-            $unitLabel = $house->isPublicWork() ? 'Pekerjaan umum' : 'Rumah';
-            session()->flash('error', "{$unitLabel} ini sudah ditandai selesai.");
+            session()->flash('error', 'Rumah ini sudah ditandai selesai.');
             $this->redirect(route('logistik.house-detail', $house));
 
             return;
@@ -146,16 +146,16 @@ class HouseFinish extends Component
 
     public function processCompletion()
     {
+        abort_if($this->house->isPublicWork(), 403);
+
         try {
             DB::transaction(function () {
                 $user = auth()->user();
-                $house = ($user->role === 'logistik' && $this->house->isPublicWork() ? House::query() : House::forUser($user))
+                $house = House::forUser($user)
                     ->lockForUpdate()
                     ->findOrFail($this->house->id);
-                $unitLabel = $house->isPublicWork() ? 'Pekerjaan umum' : 'Rumah';
-                $unitLabelLower = strtolower($unitLabel);
                 if ($house->status === 'selesai') {
-                    throw new \Exception("{$unitLabel} ini sudah ditandai selesai.");
+                    throw new \Exception('Rumah ini sudah ditandai selesai.');
                 }
 
                 $openRequests = MaterialToolRequest::where('house_id', $house->id)
@@ -164,7 +164,7 @@ class HouseFinish extends Component
                     ->get()
                     ->filter(fn (MaterialToolRequest $request) => $request->blocksHouseCompletion());
                 if ($openRequests->isNotEmpty()) {
-                    throw new \Exception("Selesaikan atau batalkan permintaan material/alat yang masih terbuka sebelum {$unitLabelLower} ditandai selesai.");
+                    throw new \Exception('Selesaikan atau batalkan permintaan material/alat yang masih terbuka sebelum rumah ditandai selesai.');
                 }
 
                 // Pre-flight check: ensure all active usages are included in selections
@@ -225,22 +225,19 @@ class HouseFinish extends Component
                 }
 
                 // Lock the house as selesai
+                $stages = $house->resolvedProgressStages();
                 $completedAt = now();
                 $updateData = [
                     'status' => 'selesai',
                     'completed_at' => $completedAt,
                     'warranty_expires_at' => $completedAt->copy()->addYear(),
                     'completed_by_id' => auth()->id(),
-                ];
-
-                if (! $house->isPublicWork()) {
-                    $stages = $house->resolvedProgressStages();
-                    $updateData['physical_progress'] = 100.0;
-                    $updateData['progress_stages'] = array_map(function ($stage) {
+                    'physical_progress' => 100.0,
+                    'progress_stages' => array_map(function ($stage) {
                         $stage['completed'] = true;
                         return $stage;
-                    }, $stages);
-                }
+                    }, $stages),
+                ];
 
                 $house->update($updateData);
             });
@@ -267,9 +264,9 @@ class HouseFinish extends Component
 
     public function render()
     {
+        abort_if($this->house->isPublicWork(), 403);
         $user = auth()->user();
-        $this->house = ($user->role === 'logistik' && $this->house->isPublicWork() ? House::query() : House::forUser($user))
-            ->findOrFail($this->house->id);
+        $this->house = House::forUser($user)->findOrFail($this->house->id);
         $materialUsages = MaterialUsage::with('material')
             ->where('house_id', $this->house->id)
             ->tap(fn ($query) => $this->applyTableSort($query))

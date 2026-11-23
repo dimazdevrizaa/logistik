@@ -2,8 +2,11 @@
 
 namespace App\Livewire\Logistik;
 
+use App\Models\Cluster;
 use App\Models\Material;
+use App\Models\MaterialLoss;
 use App\Models\MaterialToolRequest;
+use App\Models\MaterialUsage;
 use App\Models\ImportBatch;
 use App\Models\StockIn;
 use App\Models\Supplier;
@@ -12,6 +15,7 @@ use App\Models\Warehouse;
 use App\Models\InventoryAdjustment;
 use App\Exports\MaterialInventoryExport;
 use App\Imports\MaterialImport;
+use App\Support\ClusterMaterialLossCalculator;
 use App\Traits\WithFilterModal;
 use App\Traits\WithTableSorting;
 use Maatwebsite\Excel\Facades\Excel;
@@ -76,6 +80,14 @@ class Materials extends Component
     public $showImportModal = false;
     public $importFile = null;
     public $importResultSummary = null;
+
+    // Loss / Batch Stock Correction Modal State
+    public bool $showLossModal = false;
+    public ?int $lossStockInId = null;
+    public string $lossQuantity = '';
+    public string $lossClusterId = '';
+    public string $lossDate = '';
+    public string $lossReason = '';
 
     // Confirmation Modal State
     public $showConfirmation = false;
@@ -530,6 +542,7 @@ class Materials extends Component
                 MaterialToolRequest::whereIn('id', $requestIds)->delete();
             }
 
+            $material->materialLosses()->whereNotNull('voided_at')->delete();
             $stockInIds = $material->stockIns()->pluck('id');
             if ($stockInIds->isNotEmpty()) {
                 InventoryAdjustment::where('adjustable_type', StockIn::class)
@@ -763,6 +776,67 @@ class Materials extends Component
         }
     }
 
+    public function openLossModal(int $stockInId): void
+    {
+        $user = auth()->user();
+        abort_unless($user && in_array($user->role, ['admin', 'logistik'], true), 403);
+
+        $batch = StockIn::with('material')->withReservedQuantity()->findOrFail($stockInId);
+        $warehouseId = (int) ($batch->warehouse_id ?: $batch->material?->warehouse_id);
+        abort_if($warehouseId > 0 && ! $user->canAccessWarehouse($warehouseId), 403);
+
+        $this->lossStockInId = $batch->id;
+        $this->lossQuantity = '';
+        $this->lossClusterId = (string) ($user->soleClusterId() ?? '');
+        $this->lossDate = now()->toDateString();
+        $this->lossReason = '';
+        $this->resetValidation();
+        $this->showLossModal = true;
+    }
+
+    public function saveMaterialLoss(): void
+    {
+        $user = auth()->user();
+        abort_unless($user && in_array($user->role, ['admin', 'logistik'], true), 403);
+
+        if ($soleClusterId = $user->soleClusterId()) {
+            $this->lossClusterId = (string) $soleClusterId;
+        }
+
+        $this->validate([
+            'lossStockInId' => 'required|integer|exists:stock_ins,id',
+            'lossClusterId' => 'required|integer|exists:clusters,id',
+            'lossQuantity' => 'required|numeric|min:0.01|max:999999999.99',
+            'lossDate' => 'required|date|before_or_equal:today',
+            'lossReason' => 'required|string|max:500',
+        ], [
+            'lossClusterId.required' => 'Pilih cluster tujuan pembebanan kerugian.',
+            'lossQuantity.required' => 'Masukkan jumlah material yang hilang.',
+            'lossQuantity.min' => 'Jumlah hilang minimal 0,01.',
+            'lossDate.required' => 'Tanggal kejadian wajib diisi.',
+            'lossDate.before_or_equal' => 'Tanggal kejadian tidak boleh melebihi hari ini.',
+            'lossReason.required' => 'Isi alasan atau keterangan koreksi stok hilang.',
+        ]);
+
+        $loss = ClusterMaterialLossCalculator::record(
+            (int) $this->lossStockInId,
+            (int) $this->lossClusterId,
+            (float) $this->lossQuantity,
+            $this->lossDate,
+            $this->lossReason,
+            $user,
+        );
+
+        $this->feedbackSequence++;
+        $this->showLossModal = false;
+        $this->reset(['lossStockInId', 'lossQuantity', 'lossClusterId', 'lossDate', 'lossReason']);
+        $this->resetValidation();
+        session()->flash(
+            'success',
+            'Koreksi stok hilang '.rtrim(rtrim(number_format((float) $loss->quantity, 2, ',', '.'), '0'), ',').' '.($loss->material?->unit ?? '').' berhasil dicatat ke '.$loss->cluster?->name.'.'
+        );
+    }
+
     public function exportExcel()
     {
         if (!in_array(auth()->user()->role, ['admin', 'logistik', 'keuangan', 'pengawas'], true)) return;
@@ -799,6 +873,7 @@ class Materials extends Component
         $materialBatches = StockIn::query()
             ->join('materials', 'materials.id', '=', 'stock_ins.material_id')
             ->select('stock_ins.*')
+            ->withReservedQuantity()
             ->with(['material.supplier', 'material.category', 'material.warehouse', 'supplier', 'warehouse'])
             ->when($this->search, fn ($q) => $q->where(fn ($sub) => $sub
                 ->whereHas('material', fn ($material) => $material
@@ -856,7 +931,32 @@ class Materials extends Component
             ? (clone $activeBatchScope)->distinct('material_id')->count('material_id')
             : Material::where('stock', '>', 0)->count();
 
-        return view('livewire.logistik.materials', compact('materialBatches', 'suppliers', 'categories', 'warehouses', 'materialChoices', 'totalValue', 'totalItems', 'selectedWarehouse'))
+        $lossBatch = null;
+        $lossBatchUsed = 0.0;
+        $lossClusters = collect();
+        $lossPreview = null;
+        if ($this->showLossModal && $this->lossStockInId) {
+            $lossBatch = StockIn::with(['material', 'warehouse'])->withReservedQuantity()->find($this->lossStockInId);
+            if ($lossBatch) {
+                $lossBatchUsed = (float) MaterialUsage::where('stock_in_id', $lossBatch->id)
+                    ->whereNull('voided_at')
+                    ->sum('quantity');
+                $lossClusters = Cluster::when(! $user->canAccessAllClusters(), fn ($q) => $q->whereKey($user->scopedClusterIds()))
+                    ->orderBy('name')
+                    ->get(['id', 'name']);
+                if ($this->lossClusterId !== '' && $lossBatch->material) {
+                    $lossPreview = ClusterMaterialLossCalculator::previewForBatch(
+                        (int) $this->lossClusterId,
+                        $lossBatch->material,
+                        $lossBatch->id,
+                        max(0.0, is_numeric($this->lossQuantity) ? (float) $this->lossQuantity : 0.0),
+                        (float) $lossBatch->unit_price,
+                    );
+                }
+            }
+        }
+
+        return view('livewire.logistik.materials', compact('materialBatches', 'suppliers', 'categories', 'warehouses', 'materialChoices', 'totalValue', 'totalItems', 'selectedWarehouse', 'lossBatch', 'lossBatchUsed', 'lossClusters', 'lossPreview'))
             ->layout('layouts.app', ['title' => 'Material']);
     }
 }

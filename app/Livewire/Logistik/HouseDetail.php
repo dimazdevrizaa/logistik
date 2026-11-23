@@ -38,10 +38,8 @@ class HouseDetail extends Component
     public $budgetAmount = '';
     public $copyBudgetHouseId = '';
 
-    // Stages modal (Pengawas / Admin)
-    public bool $showStageModal = false;
-    public array $editableStages = [];
-    public $copyStageHouseId = '';
+    // Inline stage add (Pengawas / Admin)
+    public string $newStageName = '';
 
     // Edit house modal
     public bool $showEditModal = false;
@@ -67,6 +65,18 @@ class HouseDetail extends Component
         $this->resetPage('toolPage');
         $this->resetPage('warrantyMaterialPage');
         $this->resetPage('warrantyToolPage');
+    }
+
+    public function updatedActiveTab(): void
+    {
+        $this->normalizePublicWorkWarrantyTab();
+    }
+
+    private function normalizePublicWorkWarrantyTab(): void
+    {
+        if ($this->house->isPublicWork() && str_starts_with((string) $this->activeTab, 'warranty-')) {
+            $this->activeTab = str_replace('warranty-', '', (string) $this->activeTab);
+        }
     }
 
     public function updatingSearch()
@@ -134,17 +144,31 @@ class HouseDetail extends Component
     {
         $user = auth()->user();
         $this->house = House::forUser($user)->findOrFail($this->house->id);
+        $isPublicWork = $this->house->isPublicWork();
+        $this->normalizePublicWorkWarrantyTab();
         $materialUsages = null;
         $toolUsages = null;
 
-        $materialCount = $this->house->materialUsages()->whereNull('voided_at')->where('is_warranty', false)->count();
-        $warrantyMaterialCount = $this->house->materialUsages()->whereNull('voided_at')->where('is_warranty', true)->count();
-        $warrantyMaterialCost = (float) $this->house->materialUsages()
+        $materialCount = $this->house->materialUsages()
             ->whereNull('voided_at')
-            ->where('is_warranty', true)
-            ->sum('total_cost');
-        $toolCount = $this->house->toolUsages()->whereNull('voided_at')->where('is_warranty', false)->count();
-        $warrantyToolCount = $this->house->toolUsages()->whereNull('voided_at')->where('is_warranty', true)->count();
+            ->when(! $isPublicWork, fn ($query) => $query->where('is_warranty', false))
+            ->count();
+        $warrantyMaterialCount = $isPublicWork
+            ? 0
+            : $this->house->materialUsages()->whereNull('voided_at')->where('is_warranty', true)->count();
+        $warrantyMaterialCost = $isPublicWork
+            ? 0.0
+            : (float) $this->house->materialUsages()
+                ->whereNull('voided_at')
+                ->where('is_warranty', true)
+                ->sum('total_cost');
+        $toolCount = $this->house->toolUsages()
+            ->whereNull('voided_at')
+            ->when(! $isPublicWork, fn ($query) => $query->where('is_warranty', false))
+            ->count();
+        $warrantyToolCount = $isPublicWork
+            ? 0
+            : $this->house->toolUsages()->whereNull('voided_at')->where('is_warranty', true)->count();
         $vendorServiceQuery = ClusterExpense::query()
             ->with(['house:id,name,house_code', 'houses:id,name,house_code', 'createdBy:id,name'])
             ->where('type', 'vendor_service')
@@ -179,11 +203,11 @@ class HouseDetail extends Component
             ->paginate(10, ['*'], 'vendorRentalPage');
 
         if (in_array($this->activeTab, ['material', 'warranty-material'], true)) {
-            $isWarranty = str_starts_with($this->activeTab, 'warranty-');
+            $isWarranty = ! $isPublicWork && str_starts_with($this->activeTab, 'warranty-');
             $materialUsages = MaterialUsage::with(['material', 'user'])
                 ->where('house_id', $this->house->id)
                 ->whereNull('voided_at')
-                ->where('is_warranty', $isWarranty)
+                ->when(! $isPublicWork, fn ($query) => $query->where('is_warranty', $isWarranty))
                 ->when(trim($this->search) !== '', function ($query) {
                     $search = '%' . trim($this->search) . '%';
                     $query->where(fn ($query) => $query
@@ -198,11 +222,11 @@ class HouseDetail extends Component
                 ->orderByDesc('id')
                 ->paginate(15, ['*'], $isWarranty ? 'warrantyMaterialPage' : 'materialPage');
         } elseif (in_array($this->activeTab, ['tool', 'warranty-tool'], true)) {
-            $isWarranty = str_starts_with($this->activeTab, 'warranty-');
+            $isWarranty = ! $isPublicWork && str_starts_with($this->activeTab, 'warranty-');
             $toolUsages = ToolUsage::with(['tool', 'user'])
                 ->where('house_id', $this->house->id)
                 ->whereNull('voided_at')
-                ->where('is_warranty', $isWarranty)
+                ->when(! $isPublicWork, fn ($query) => $query->where('is_warranty', $isWarranty))
                 ->when(trim($this->search) !== '', function ($query) {
                     $search = '%' . trim($this->search) . '%';
                     $query->where(function ($query) use ($search) {
@@ -227,7 +251,7 @@ class HouseDetail extends Component
         }
 
         $user = auth()->user();
-        $otherHouses = ($this->showBudgetModal || $this->showStageModal)
+        $otherHouses = $this->showBudgetModal
             ? House::forUser($user)
                 ->where('id', '!=', $this->house->id)
                 ->where('category', $this->house->category)
@@ -254,8 +278,8 @@ class HouseDetail extends Component
     public function openBudgetModal(): void
     {
         abort_if($this->house->isPublicWork(), 403);
-        abort_unless(in_array(auth()->user()->role, ['admin', 'logistik']), 403);
-        $this->budgetAmount = $this->house->material_budget ? (string) $this->house->material_budget : '';
+        abort_unless(in_array(auth()->user()->role, ['admin', 'logistik', 'pengawas'], true), 403);
+        $this->budgetAmount = $this->house->material_budget ? number_format((float) $this->house->material_budget, 0, ',', '.') : '';
         $this->copyBudgetHouseId = '';
         $this->resetValidation('budgetAmount');
         $this->showBudgetModal = true;
@@ -263,16 +287,17 @@ class HouseDetail extends Component
 
     public function updatedCopyBudgetHouseId($value): void
     {
-        abort_unless(in_array(auth()->user()->role, ['admin', 'logistik']), 403);
+        abort_unless(in_array(auth()->user()->role, ['admin', 'logistik', 'pengawas'], true), 403);
         if ($value && ($source = House::forUser(auth()->user())->find($value))) {
-            $this->budgetAmount = $source->material_budget ? (string) $source->material_budget : '';
+            $this->budgetAmount = $source->material_budget ? number_format((float) $source->material_budget, 0, ',', '.') : '';
         }
     }
 
     public function saveMaterialBudget(): void
     {
         abort_if($this->house->isPublicWork(), 403);
-        abort_unless(in_array(auth()->user()->role, ['admin', 'logistik']), 403);
+        abort_unless(in_array(auth()->user()->role, ['admin', 'logistik', 'pengawas'], true), 403);
+        $this->budgetAmount = str_replace(',', '.', str_replace('.', '', trim((string) $this->budgetAmount)));
         $this->validate([
             'budgetAmount' => 'nullable|numeric|min:0|max:999999999999',
         ], [
@@ -286,115 +311,86 @@ class HouseDetail extends Component
         session()->flash('success', 'Anggaran material (RAP) berhasil disimpan.');
     }
 
-    public function toggleStage(int $index): void
+    public function updateStageWeight(int $index, mixed $weight): void
     {
         abort_if($this->house->isPublicWork(), 403);
-        abort_unless(in_array(auth()->user()->role, ['admin', 'pengawas']), 403);
+        abort_unless(in_array(auth()->user()->role, ['admin', 'pengawas'], true), 403);
         if ($this->house->status === 'selesai') {
             return;
         }
+
+        $this->resetValidation('stageWeight');
+        $raw = trim((string) $weight);
+        $numericWeight = $raw === '' ? 0.0 : round(max(0.0, (float) str_replace(',', '.', $raw)), 2);
 
         $stages = $this->house->resolvedProgressStages();
-        if (isset($stages[$index])) {
-            $stages[$index]['completed'] = ! ($stages[$index]['completed'] ?? false);
-            $progress = House::calculatePhysicalProgress($stages);
-            $this->house->update([
-                'progress_stages' => $stages,
-                'physical_progress' => $progress,
-            ]);
-        }
-    }
-
-    public function openStageModal(): void
-    {
-        abort_if($this->house->isPublicWork(), 403);
-        abort_unless(in_array(auth()->user()->role, ['admin', 'pengawas']), 403);
-        if ($this->house->status === 'selesai') {
+        if (! isset($stages[$index])) {
             return;
         }
 
-        $this->editableStages = $this->house->resolvedProgressStages();
-        $this->copyStageHouseId = '';
-        $this->resetValidation('editableStages');
-        $this->showStageModal = true;
-    }
+        $stages[$index]['weight'] = $numericWeight;
+        $stages[$index]['completed'] = $numericWeight > 0;
 
-    public function addStageRow(): void
-    {
-        abort_unless(in_array(auth()->user()->role, ['admin', 'pengawas']), 403);
-        $this->editableStages[] = ['name' => '', 'weight' => 0, 'completed' => false];
-    }
-
-    public function removeStageRow(int $index): void
-    {
-        abort_unless(in_array(auth()->user()->role, ['admin', 'pengawas']), 403);
-        if (isset($this->editableStages[$index])) {
-            unset($this->editableStages[$index]);
-            $this->editableStages = array_values($this->editableStages);
+        $totalWeight = (float) array_sum(array_column($stages, 'weight'));
+        if ($totalWeight > 100.01) {
+            $this->addError('stageWeight', 'Total bobot fisik tidak boleh melebihi 100% (total: '.number_format($totalWeight, 1, ',', '.').'%).');
+            return;
         }
-    }
 
-    public function resetDefaultStages(): void
-    {
-        abort_unless(in_array(auth()->user()->role, ['admin', 'pengawas']), 403);
-        $existingCompleted = collect($this->house->resolvedProgressStages())
-            ->pluck('completed', 'name')
-            ->all();
-        $this->editableStages = array_map(fn (array $stage) => [
-            'name' => $stage['name'],
-            'weight' => $stage['weight'],
-            'completed' => (bool) ($existingCompleted[$stage['name']] ?? false),
-        ], House::defaultProgressStages($this->house->category));
-    }
-
-    public function updatedCopyStageHouseId($value): void
-    {
-        abort_unless(in_array(auth()->user()->role, ['admin', 'pengawas']), 403);
-        if ($value && ($source = House::forUser(auth()->user())->find($value))) {
-            $existingCompleted = collect($this->house->resolvedProgressStages())
-                ->pluck('completed', 'name')
-                ->all();
-            $this->editableStages = array_map(fn (array $stage) => [
-                'name' => $stage['name'],
-                'weight' => $stage['weight'],
-                'completed' => (bool) ($existingCompleted[$stage['name']] ?? false),
-            ], $source->resolvedProgressStages());
-        }
+        $this->persistStages($stages);
     }
 
     public function saveStages(): void
     {
         abort_if($this->house->isPublicWork(), 403);
-        abort_unless(in_array(auth()->user()->role, ['admin', 'pengawas']), 403);
+        abort_unless(in_array(auth()->user()->role, ['admin', 'pengawas'], true), 403);
         if ($this->house->status === 'selesai') {
             return;
         }
 
+        $this->newStageName = trim($this->newStageName);
+
         $this->validate([
-            'editableStages' => 'required|array|min:1',
-            'editableStages.*.name' => 'required|string|max:150',
-            'editableStages.*.weight' => 'required|numeric|min:0.01|max:100',
+            'newStageName' => 'required|string|max:150',
         ], [
-            'editableStages.required' => 'Daftar tahapan tidak boleh kosong.',
-            'editableStages.*.name.required' => 'Nama tahapan wajib diisi.',
-            'editableStages.*.weight.required' => 'Bobot tahapan wajib diisi.',
-            'editableStages.*.weight.min' => 'Bobot tahapan minimal 0.01%.',
+            'newStageName.required' => 'Nama tahapan pekerjaan wajib diisi.',
+            'newStageName.max' => 'Nama tahapan maksimal 150 karakter.',
         ]);
 
-        $totalWeight = (float) array_sum(array_column($this->editableStages, 'weight'));
-        if (abs($totalWeight - 100.0) > 0.01) {
-            $this->addError('editableStages', "Total bobot tahapan harus tepat 100% (total saat ini: " . number_format($totalWeight, 1, ',', '.') . "%).");
-            return;
+        $stages = $this->house->resolvedProgressStages();
+        foreach ($stages as $stage) {
+            if (mb_strtolower(trim((string) ($stage['name'] ?? ''))) === mb_strtolower($this->newStageName)) {
+                $this->addError('newStageName', 'Tahapan pekerjaan ini sudah ada pada rumah ini.');
+                return;
+            }
         }
 
-        $progress = House::calculatePhysicalProgress($this->editableStages);
+        $stages[] = [
+            'name' => $this->newStageName,
+            'weight' => 0.0,
+            'completed' => false,
+        ];
+
+        $this->persistStages($stages);
+
+        $this->newStageName = '';
+        session()->flash('success', 'Tahapan pekerjaan berhasil ditambahkan.');
+    }
+
+    private function persistStages(array $stages): void
+    {
+        $persisted = array_values(array_map(fn (array $stage) => [
+            'name' => trim((string) ($stage['name'] ?? '')),
+            'weight' => round(max(0.0, (float) ($stage['weight'] ?? 0)), 2),
+            'completed' => (bool) ($stage['completed'] ?? false),
+        ], $stages));
+
+        $progress = House::calculatePhysicalProgress($persisted);
         $this->house->update([
-            'progress_stages' => $this->editableStages,
+            'progress_stages' => $persisted,
             'physical_progress' => $progress,
         ]);
-
-        $this->showStageModal = false;
-        session()->flash('success', 'Tahapan pekerjaan dan bobot berhasil diperbarui.');
+        $this->house->refresh();
     }
 
     public function exportExcel()
@@ -423,7 +419,7 @@ class HouseDetail extends Component
         $this->editClusterId = $this->house->cluster_id;
         $this->editStartDate = $this->house->start_date?->format('Y-m-d') ?? '';
         $this->editTargetEndDate = $this->house->target_end_date?->format('Y-m-d') ?? '';
-        $this->editMaterialBudget = $this->house->material_budget !== null ? (string) $this->house->material_budget : '';
+        $this->editMaterialBudget = $this->house->material_budget !== null ? number_format((float) $this->house->material_budget, 0, ',', '.') : '';
 
         $this->resetValidation();
         $this->showEditModal = true;
@@ -443,7 +439,8 @@ class HouseDetail extends Component
         if (! $this->house->isPublicWork()) {
             $rules['editType'] = 'required|string|max:100';
             $rules['editTargetEndDate'] = 'nullable|date|after_or_equal:editStartDate';
-            if (in_array($user->role, ['admin', 'logistik'], true)) {
+            if (in_array($user->role, ['admin', 'logistik', 'pengawas'], true)) {
+                $this->editMaterialBudget = str_replace(',', '.', str_replace('.', '', trim((string) $this->editMaterialBudget)));
                 $rules['editMaterialBudget'] = 'nullable|numeric|min:0|max:999999999999';
             }
         }
@@ -473,7 +470,7 @@ class HouseDetail extends Component
         if (! $this->house->isPublicWork()) {
             $data['type'] = $this->editType;
             $data['target_end_date'] = $this->editTargetEndDate ?: null;
-            if (in_array($user->role, ['admin', 'logistik'], true)) {
+            if (in_array($user->role, ['admin', 'logistik', 'pengawas'], true)) {
                 $data['material_budget'] = ($this->editMaterialBudget !== '' && $this->editMaterialBudget !== null)
                     ? (float) $this->editMaterialBudget
                     : null;

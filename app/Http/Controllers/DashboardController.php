@@ -10,6 +10,7 @@ use App\Models\Supplier;
 use App\Models\Tool;
 use App\Models\ToolUsage;
 use App\Models\User;
+use App\Support\ClusterMaterialLossCalculator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -70,28 +71,35 @@ class DashboardController extends Controller
                 ->get(),
 
             // Cluster cost overview
-            'clusters_summary' => Cluster::withCount('houses')
-                ->get()
-                ->map(function ($cluster) {
-                    $materialCost = (float) DB::table('material_usages as mu')
-                        ->join('houses as h', 'h.id', '=', 'mu.house_id')
-                        ->where('h.cluster_id', $cluster->id)
-                        ->whereNull('mu.voided_at')
-                        ->sum('mu.total_cost');
+            'clusters_summary' => (function () {
+                $lossTotals = ClusterMaterialLossCalculator::summarize()['cluster_totals'];
 
-                    $expenseCost = Schema::hasTable('cluster_expenses')
-                        ? (float) DB::table('cluster_expenses')
-                            ->where('cluster_id', $cluster->id)
-                            ->whereIn('type', ['rental', 'rental_extension', 'vendor_service'])
-                            ->sum('amount')
-                        : 0.0;
+                return Cluster::withCount('houses')
+                    ->get()
+                    ->map(function ($cluster) use ($lossTotals) {
+                        $materialCost = (float) DB::table('material_usages as mu')
+                            ->join('houses as h', 'h.id', '=', 'mu.house_id')
+                            ->where('h.cluster_id', $cluster->id)
+                            ->whereNull('mu.voided_at')
+                            ->sum('mu.total_cost');
 
-                    $cluster->setAttribute('material_cost', $materialCost);
-                    $cluster->setAttribute('expense_cost', $expenseCost);
-                    $cluster->setAttribute('total_cost', $materialCost + $expenseCost);
+                        $expenseCost = Schema::hasTable('cluster_expenses')
+                            ? (float) DB::table('cluster_expenses')
+                                ->where('cluster_id', $cluster->id)
+                                ->whereIn('type', ['rental', 'rental_extension', 'vendor_service'])
+                                ->sum('amount')
+                            : 0.0;
 
-                    return $cluster;
-                }),
+                        $lossCost = (float) ($lossTotals[$cluster->id] ?? 0.0);
+
+                        $cluster->setAttribute('material_cost', $materialCost);
+                        $cluster->setAttribute('expense_cost', $expenseCost);
+                        $cluster->setAttribute('loss_cost', $lossCost);
+                        $cluster->setAttribute('total_cost', $materialCost + $expenseCost + $lossCost);
+
+                        return $cluster;
+                    });
+            })(),
         ];
 
         return view('dashboard', $stats);

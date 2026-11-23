@@ -111,47 +111,142 @@ class House extends Model
 
     public static function defaultProgressStages(?string $category = self::CATEGORY_HOUSE): array
     {
-        if ($category === self::CATEGORY_PUBLIC_WORK) {
-            return [];
+        return [];
+    }
+
+    public function syncStageFromNotes(?string $notes): void
+    {
+        $stageName = trim((string) $notes);
+        if ($stageName === '' || $stageName === '-') {
+            return;
         }
 
-        return [
-            ['name' => 'Persiapan', 'weight' => 5, 'completed' => false],
-            ['name' => 'Pondasi', 'weight' => 15, 'completed' => false],
-            ['name' => 'Struktur (sloof, kolom, ring balok)', 'weight' => 20, 'completed' => false],
-            ['name' => 'Dinding & plester', 'weight' => 20, 'completed' => false],
-            ['name' => 'Atap', 'weight' => 15, 'completed' => false],
-            ['name' => 'Kusen, pintu, jendela', 'weight' => 7, 'completed' => false],
-            ['name' => 'Lantai & keramik', 'weight' => 8, 'completed' => false],
-            ['name' => 'Instalasi listrik & air', 'weight' => 5, 'completed' => false],
-            ['name' => 'Finishing & cat', 'weight' => 5, 'completed' => false],
+        $target = $this->exists
+            ? self::query()->whereKey($this->id)->first(['id', 'category', 'status', 'progress_stages'])
+            : $this;
+
+        if (! $target || $target->isPublicWork()) {
+            return;
+        }
+
+        $stages = is_array($target->progress_stages) ? array_values($target->progress_stages) : [];
+        $normalized = mb_strtolower($stageName);
+
+        foreach ($stages as $stage) {
+            if (mb_strtolower(trim((string) ($stage['name'] ?? ''))) === $normalized) {
+                return;
+            }
+        }
+
+        $stages[] = [
+            'name' => $stageName,
+            'weight' => 0.0,
+            'completed' => $target->status === 'selesai',
         ];
+
+        $target->update(['progress_stages' => $stages]);
+        $this->progress_stages = $stages;
     }
 
     public function resolvedProgressStages(): array
     {
-        $stages = $this->progress_stages;
-        if (! is_array($stages) || empty($stages)) {
-            $stages = self::defaultProgressStages($this->category);
+        if ($this->isPublicWork()) {
+            return [];
         }
 
-        if ($this->status === 'selesai') {
-            return array_map(function ($stage) {
-                $stage['completed'] = true;
-                return $stage;
-            }, $stages);
+        $usageRows = $this->materialUsages()
+            ->whereNull('voided_at')
+            ->selectRaw("TRIM(COALESCE(notes, '')) as stage_name, SUM(total_cost) as total_cost, COUNT(*) as usage_count")
+            ->groupByRaw("TRIM(COALESCE(notes, ''))")
+            ->orderByRaw('MIN(usage_date) asc, MIN(id) asc')
+            ->get();
+
+        $usageMap = [];
+        $totalMaterialCost = 0.0;
+
+        foreach ($usageRows as $row) {
+            $rawLabel = trim((string) $row->stage_name);
+            $label = ($rawLabel === '' || $rawLabel === '-') ? 'Tanpa Keterangan' : $rawLabel;
+            $key = mb_strtolower($label);
+            $cost = (float) ($row->total_cost ?? 0);
+            $count = (int) ($row->usage_count ?? 0);
+            $totalMaterialCost += $cost;
+
+            if (! isset($usageMap[$key])) {
+                $usageMap[$key] = [
+                    'name' => $label,
+                    'material_cost' => 0.0,
+                    'usage_count' => 0,
+                ];
+            }
+
+            $usageMap[$key]['material_cost'] += $cost;
+            $usageMap[$key]['usage_count'] += $count;
         }
 
-        return $stages;
+        $budget = (float) ($this->material_budget ?? 0);
+        $storedStages = is_array($this->progress_stages) ? $this->progress_stages : [];
+        $matchedKeys = [];
+        $resolved = [];
+
+        $buildStage = function (string $name, float $weight, bool $completed, float $cost, int $count) use ($budget, $totalMaterialCost): array {
+            $roundedCost = round($cost, 2);
+
+            return [
+                'name' => $name,
+                'weight' => $weight,
+                'completed' => $this->status === 'selesai' ? true : $completed,
+                'material_cost' => $roundedCost,
+                'usage_count' => $count,
+                'bobot_bahan' => $budget > 0 ? round(($roundedCost / $budget) * 100, 1) : null,
+                'cost_share' => $totalMaterialCost > 0 ? round(($roundedCost / $totalMaterialCost) * 100, 1) : 0.0,
+            ];
+        };
+
+        foreach ($storedStages as $stage) {
+            $name = trim((string) ($stage['name'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+
+            $key = mb_strtolower($name);
+            if (isset($matchedKeys[$key])) {
+                continue;
+            }
+            $matchedKeys[$key] = true;
+
+            $usage = $usageMap[$key] ?? ['material_cost' => 0.0, 'usage_count' => 0];
+            $resolved[] = $buildStage(
+                $name,
+                (float) ($stage['weight'] ?? 0),
+                (bool) ($stage['completed'] ?? false),
+                (float) $usage['material_cost'],
+                (int) $usage['usage_count']
+            );
+        }
+
+        foreach ($usageMap as $key => $usage) {
+            if (isset($matchedKeys[$key])) {
+                continue;
+            }
+
+            $resolved[] = $buildStage(
+                $usage['name'],
+                0.0,
+                $this->status === 'selesai',
+                (float) $usage['material_cost'],
+                (int) $usage['usage_count']
+            );
+        }
+
+        return $resolved;
     }
 
     public static function calculatePhysicalProgress(array $stages): float
     {
         $total = 0.0;
         foreach ($stages as $stage) {
-            if (! empty($stage['completed'])) {
-                $total += (float) ($stage['weight'] ?? 0);
-            }
+            $total += (float) ($stage['weight'] ?? 0);
         }
 
         return round(min(100.0, max(0.0, $total)), 2);
@@ -223,12 +318,14 @@ class House extends Model
             ->where('status', '!=', 'selesai')
             ->orWhere(fn (Builder $query) => $query
                 ->where('status', 'selesai')
+                ->where('category', '!=', self::CATEGORY_PUBLIC_WORK)
                 ->where('warranty_expires_at', '>', now())));
     }
 
     public function isUnderWarranty(): bool
     {
-        return $this->status === 'selesai'
+        return ! $this->isPublicWork()
+            && $this->status === 'selesai'
             && $this->warranty_expires_at
             && $this->warranty_expires_at->isFuture();
     }

@@ -221,7 +221,7 @@
 
                     <!-- Action buttons: Settings & Logout on far right -->
                     <div class="d-flex align-items-center gap-1 sidebar-label flex-shrink-0">
-                        <a href="{{ route('profile.edit') }}" class="btn btn-icon text-secondary p-0 rounded-2 hover-bg d-inline-flex align-items-center justify-content-center" style="width: 32px; height: 32px;" title="Pengaturan" aria-label="Pengaturan">
+                        <a href="{{ route('profile.edit') }}" class="btn btn-icon text-secondary p-0 rounded-2 hover-bg d-inline-flex align-items-center justify-content-center border-0 bg-transparent" style="width: 32px; height: 32px;" title="Pengaturan" aria-label="Pengaturan">
                             <svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#i-gear"/></svg>
                         </a>
                         <form method="POST" action="{{ route('logout') }}" class="m-0 d-inline-flex align-items-center">
@@ -297,13 +297,13 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="d-flex align-items-center gap-2 flex-shrink-0">
-                            <a href="{{ route('profile.edit') }}" class="btn btn-icon text-secondary p-1.5 rounded-2 hover-bg" title="Pengaturan" aria-label="Pengaturan" @click="mobileOpen = false">
+                        <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                            <a href="{{ route('profile.edit') }}" class="btn btn-icon text-secondary p-0 rounded-2 hover-bg d-inline-flex align-items-center justify-content-center border-0 bg-transparent" style="width: 44px; height: 44px;" title="Pengaturan" aria-label="Pengaturan" @click="mobileOpen = false">
                                 <svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#i-gear"/></svg>
                             </a>
-                            <form method="POST" action="{{ route('logout') }}" class="m-0">
+                            <form method="POST" action="{{ route('logout') }}" class="m-0 d-inline-flex align-items-center">
                                 @csrf
-                                <button type="submit" class="btn btn-icon text-danger p-1.5 rounded-2 hover-bg border-0 bg-transparent" title="Keluar" aria-label="Keluar">
+                                <button type="submit" class="btn btn-icon text-danger p-0 rounded-2 hover-bg d-inline-flex align-items-center justify-content-center border-0 bg-transparent" style="width: 44px; height: 44px;" title="Keluar" aria-label="Keluar">
                                     <svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#i-logout"/></svg>
                                 </button>
                             </form>

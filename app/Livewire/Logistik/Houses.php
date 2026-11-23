@@ -282,7 +282,7 @@ class Houses extends Component
             'name' => 'required|string|max:255',
             'type' => $this->isPublicWork ? 'nullable|string|max:100' : 'required|string|max:100',
             'mandor_name' => 'nullable|string|max:255',
-            'status' => 'required|in:perencanaan,pembangunan,selesai',
+            'status' => $this->isPublicWork ? 'required|in:perencanaan,pembangunan' : 'required|in:perencanaan,pembangunan,selesai',
             'cluster_id' => 'nullable|exists:clusters,id',
             'cluster_name' => 'nullable|string|max:255',
 
@@ -352,7 +352,7 @@ class Houses extends Component
         $this->type = $house->type;
         $this->mandor_name = $house->mandor_name ?? '';
         $this->status = $house->status;
-        $this->material_budget = $house->material_budget ? (string) $house->material_budget : '';
+        $this->material_budget = $house->material_budget ? number_format((float) $house->material_budget, 0, ',', '.') : '';
         $this->cluster_id = $house->cluster_id ?? '';
         $this->cluster_name = $house->cluster?->name ?? '';
 
@@ -370,6 +370,7 @@ class Houses extends Component
             return;
         }
 
+        $this->material_budget = str_replace(',', '.', str_replace('.', '', trim((string) $this->material_budget)));
         $this->validate();
 
         $user = auth()->user();
@@ -423,7 +424,7 @@ class Houses extends Component
             'target_end_date' => $this->isPublicWork ? null : ($this->target_end_date ?: null),
         ];
 
-        if (!$this->isPublicWork && in_array($user->role, ['admin', 'logistik'], true)) {
+        if (!$this->isPublicWork && in_array($user->role, ['admin', 'logistik', 'pengawas'], true)) {
             $data['material_budget'] = ($this->material_budget !== '' && $this->material_budget !== null)
                 ? (float) $this->material_budget
                 : null;
@@ -460,6 +461,7 @@ class Houses extends Component
 
     private function saveBulk(): void
     {
+        $this->material_budget = str_replace(',', '.', str_replace('.', '', trim((string) $this->material_budget)));
         $validated = $this->validate([
             'houseCount' => 'required|integer|min:2|max:100',
             'bulkBlock' => ['required', 'string', 'max:20', 'regex:/^[a-zA-Z0-9]+$/'],
@@ -535,7 +537,7 @@ class Houses extends Component
             $user->clusters()->syncWithoutDetaching([$resolvedClusterId]);
         }
 
-        $budget = (in_array($user->role, ['admin', 'logistik'], true) && $this->material_budget !== '' && $this->material_budget !== null)
+        $budget = (in_array($user->role, ['admin', 'logistik', 'pengawas'], true) && $this->material_budget !== '' && $this->material_budget !== null)
             ? (float) $this->material_budget
             : null;
         $defaultStages = json_encode(House::defaultProgressStages(House::CATEGORY_HOUSE));

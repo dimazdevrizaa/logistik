@@ -16,11 +16,13 @@
                             $statusClasses = ['perencanaan' => 'bg-warning-subtle text-warning', 'pembangunan' => 'bg-primary-subtle text-primary', 'selesai' => 'bg-success-subtle text-success'];
                         @endphp
                         <span class="badge {{ $statusClasses[$house->status] ?? 'bg-secondary-subtle text-secondary' }}">{{ ucfirst($house->status) }}</span>
-                        @if($house->isUnderWarranty())
-                            <span class="badge bg-warning-subtle text-warning-emphasis">Masa garansi sampai {{ $house->warranty_expires_at->format('d/m/Y') }}</span>
-                        @elseif($house->status === 'selesai' && $house->warranty_expires_at)
-                            <span class="badge bg-secondary-subtle text-secondary">Garansi berakhir {{ $house->warranty_expires_at->format('d/m/Y') }}</span>
-                        @endif
+                        @unless ($house->isPublicWork())
+                            @if($house->isUnderWarranty())
+                                <span class="badge bg-warning-subtle text-warning-emphasis">Masa garansi sampai {{ $house->warranty_expires_at->format('d/m/Y') }}</span>
+                            @elseif($house->status === 'selesai' && $house->warranty_expires_at)
+                                <span class="badge bg-secondary-subtle text-secondary">Garansi berakhir {{ $house->warranty_expires_at->format('d/m/Y') }}</span>
+                            @endif
+                        @endunless
                     </div>
 
                     <div class="d-flex flex-wrap align-items-center gap-3">
@@ -53,11 +55,13 @@
                             <span>Edit</span>
                         </button>
                     @endif
-                    @if($house->status !== 'selesai')
-                        <a href="{{ route('logistik.house-finish', $house) }}" wire:navigate class="btn btn-warning font-semibold">{{ $house->isPublicWork() ? 'Selesaikan Pekerjaan' : 'Selesaikan Rumah' }}</a>
-                    @else
-                        <span class="badge bg-success-subtle text-success p-2">{{ $house->isUnderWarranty() ? 'Proyek selesai · Masa garansi aktif' : 'Proyek selesai · Data terkunci' }}</span>
-                    @endif
+                    @unless ($house->isPublicWork())
+                        @if($house->status !== 'selesai')
+                            <a href="{{ route('logistik.house-finish', $house) }}" wire:navigate class="btn btn-warning font-semibold">Selesaikan Rumah</a>
+                        @else
+                            <span class="badge bg-success-subtle text-success p-2">{{ $house->isUnderWarranty() ? 'Proyek selesai · Masa garansi aktif' : 'Proyek selesai · Data terkunci' }}</span>
+                        @endif
+                    @endunless
                 </div>
             </div>
         </div>
@@ -72,21 +76,23 @@
         <!-- Bento Stats Grid -->
         <div class="row g-4 mb-4">
             <div class="col-md-6">
-                <div class="card border-0 border-start border-4 border-warning shadow-sm rounded-4 p-4 bg-body-tertiary h-100">
+                <div class="card border-0 border-start border-4 border-warning shadow-sm rounded-4 p-4 bg-body-tertiary h-100 d-flex flex-column">
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <span class="small fw-bold text-secondary text-uppercase tracking-wider">Total Biaya Material</span>
                         <div class="p-2 bg-warning-subtle text-warning rounded d-flex align-items-center justify-content-center">
                             <svg width="18" height="18" fill="currentColor" viewBox="0 0 16 16"><path d="M12.136.326A1.5 1.5 0 0 1 14 1.78V3h.5A1.5 1.5 0 0 1 16 4.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 0 13.5v-9A1.5 1.5 0 0 1 1.5 3H2V1.78a1.5 1.5 0 0 1 1.864-1.454l8.272 2zm-7.468 3h6.664V1.8a.5.5 0 0 0-.62-.485L3.864 2.827a.5.5 0 0 0-.196.499zM1 4.5v9a.5.5 0 0 0 .5.5h13a.5.5 0 0 0 .5-.5v-9a.5.5 0 0 0-.5-.5h-13a.5.5 0 0 0-.5.5z"/></svg>
                         </div>
                     </div>
-                    <div>
+                    <div class="{{ $house->isPublicWork() ? 'mt-auto' : '' }}">
                         <h2 class="fw-black text-warning mb-1 font-mono text-nowrap">Rp {{ number_format($house->total_material_cost, 0, ',', '.') }}</h2>
-                        <span class="text-secondary small">Akumulasi material normal dan masa garansi</span>
+                        <span class="text-secondary small">{{ $house->isPublicWork() ? 'Akumulasi seluruh penggunaan material' : 'Akumulasi material normal dan masa garansi' }}</span>
                     </div>
-                    <div class="mt-3 pt-3 border-top d-flex justify-content-between align-items-center gap-3">
-                        <span class="small fw-semibold text-secondary">Biaya Material Garansi</span>
-                        <span class="fw-bold text-success font-mono text-nowrap">Rp {{ number_format($warrantyMaterialCost, 0, ',', '.') }}</span>
-                    </div>
+                    @unless ($house->isPublicWork())
+                        <div class="mt-3 pt-3 border-top d-flex justify-content-between align-items-center gap-3">
+                            <span class="small fw-semibold text-secondary">Biaya Material Garansi</span>
+                            <span class="fw-bold text-success font-mono text-nowrap">Rp {{ number_format($warrantyMaterialCost, 0, ',', '.') }}</span>
+                        </div>
+                    @endunless
                 </div>
             </div>
             <div class="col-md-6">
@@ -113,7 +119,7 @@
             $bobotBahan = $house->bobot_bahan;
             $isOverBudget = $bobotBahan !== null && $bobotBahan > 100;
             $canManageProgress = in_array(auth()->user()->role, ['admin', 'pengawas']);
-            $canManageBudget = in_array(auth()->user()->role, ['admin', 'logistik']);
+            $canManageBudget = in_array(auth()->user()->role, ['admin', 'logistik', 'pengawas'], true);
         @endphp
         <div class="card border-0 shadow-sm rounded-4 mb-4 p-4 bg-body-tertiary">
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
@@ -126,12 +132,6 @@
                         <button type="button" wire:click="openBudgetModal" class="btn btn-sm btn-outline-secondary font-semibold d-inline-flex align-items-center gap-1">
                             <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path d="M1 3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1H1zm7 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/><path d="M0 5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H1a1 1 0 0 1-1-1V5zm3 0a2 2 0 0 1-2 2v4a2 2 0 0 1 2 2h10a2 2 0 0 1 2-2V7a2 2 0 0 1-2-2H3z"/></svg>
                             <span>Atur Anggaran (RAP)</span>
-                        </button>
-                    @endif
-                    @if ($canManageProgress && $house->status !== 'selesai')
-                        <button type="button" wire:click="openStageModal" class="btn btn-sm btn-outline-secondary font-semibold d-inline-flex align-items-center gap-1">
-                            <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325"/></svg>
-                            <span>Atur Tahap &amp; Bobot</span>
                         </button>
                     @endif
                 </div>
@@ -196,59 +196,157 @@
                 </div>
             </div>
 
-            <!-- Stages Checklist -->
-            <div class="border-top pt-3">
-                <div class="d-flex justify-content-between align-items-center mb-3">
+            <!-- Stages List -->
+            <div class="border-top pt-3" x-data="{ stageSearch: '', stageNames: @js(collect($stages)->pluck('name')->values()) }">
+                <div class="mb-3">
                     <h3 class="h6 fw-bold mb-0 font-outfit text-body">
-                        Tahapan Pekerjaan <span class="text-secondary fw-normal">({{ count($stages) }} tahap)</span>
+                        Tahapan Pekerjaan <span class="text-secondary fw-normal">({{ count($stages) }} pekerjaan)</span>
                     </h3>
+                    <span class="extra-small text-secondary">Persentase bobot fisik diisi oleh Pengawas/Admin; biaya material otomatis tersinkron dari peruntukan alokasi material.</span>
+                </div>
+
+                <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-3">
+                    <div style="width: 100%; max-width: 280px;">
+                        <input
+                            type="search"
+                            x-model="stageSearch"
+                            class="form-control form-control-sm"
+                            style="min-height: 44px;"
+                            placeholder="Cari tahapan pekerjaan..."
+                            aria-label="Cari tahapan pekerjaan"
+                            autocomplete="off"
+                        />
+                    </div>
                     @if ($canManageProgress && $house->status !== 'selesai')
-                        <span class="extra-small text-secondary">Klik kotak untuk menandai tahap selesai</span>
+                        <form wire:submit="saveStages" class="d-flex align-items-center gap-2" style="width: 100%; max-width: 340px;">
+                            <input
+                                id="new-stage-name-input"
+                                type="text"
+                                wire:model="newStageName"
+                                class="form-control form-control-sm flex-grow-1"
+                                style="min-height: 44px; min-width: 0;"
+                                placeholder="Tambah tahapan baru..."
+                                aria-label="Nama tahapan pekerjaan baru"
+                            />
+                            <button type="submit" class="btn btn-sm btn-success font-semibold text-nowrap d-inline-flex align-items-center gap-1" style="min-height: 44px;">
+                                <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 8 4"/></svg>
+                                <span>Tambah</span>
+                            </button>
+                        </form>
                     @endif
                 </div>
 
+                @error('newStageName')
+                    <div class="alert alert-danger py-2 small mb-3" role="alert">{{ $message }}</div>
+                @enderror
+
+                @error('stageWeight')
+                    <div class="alert alert-danger py-2 small mb-3" role="alert">{{ $message }}</div>
+                @enderror
+
                 @if (empty($stages))
                     <div class="p-3 text-center text-secondary small bg-body rounded-3 border">
-                        Belum ada tahapan pekerjaan untuk unit ini.
-                        @if ($canManageProgress && $house->status !== 'selesai')
-                            <button type="button" wire:click="openStageModal" class="btn btn-link btn-sm text-success p-0 text-decoration-none d-block mx-auto mt-1">Tambah tahapan sekarang &rarr;</button>
-                        @endif
+                        Belum ada tahapan pekerjaan. Tahapan otomatis terdaftar saat material dialokasikan ke rumah ini.
                     </div>
                 @else
-                    <div class="row g-2">
-                        @foreach ($stages as $idx => $stage)
-                            @php
-                                $isDone = ! empty($stage['completed']);
-                            @endphp
-                            <div class="col-md-6 col-lg-4" wire:key="stage-item-{{ $idx }}">
-                                <div class="py-2 px-3 rounded-3 border {{ $isDone ? 'bg-success-subtle bg-opacity-10 border-success-subtle' : 'bg-body' }} d-flex align-items-center justify-content-between gap-2 transition-colors" style="min-height: 44px;">
-                                    <label class="d-flex align-items-center gap-2 mb-0 flex-grow-1 min-w-0 {{ $canManageProgress && $house->status !== 'selesai' ? 'cursor-pointer' : '' }}">
-                                        @if ($canManageProgress && $house->status !== 'selesai')
-                                            <input type="checkbox"
-                                                class="form-check-input m-0 flex-shrink-0"
-                                                style="width: 18px; height: 18px; cursor: pointer;"
-                                                wire:click="toggleStage({{ $idx }})"
-                                                {{ $isDone ? 'checked' : '' }}
-                                                aria-label="Tandai {{ $stage['name'] }} selesai">
+                    <div class="table-responsive rounded-3 border bg-body">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light text-uppercase extra-small font-geist">
+                                <tr>
+                                    <th class="text-center" style="width: 50px;">No.</th>
+                                    <th>Tahapan Pekerjaan</th>
+                                    <th class="text-end text-nowrap">Biaya Material</th>
+                                    <th class="text-end text-nowrap">Serapan Bobot Bahan (RAP)</th>
+                                    <th class="text-end text-nowrap" style="width: 155px;">Bobot Fisik (%)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($stages as $idx => $stage)
+                                    @php
+                                        $stageCost = (float) ($stage['material_cost'] ?? 0);
+                                        $stageUsageCount = (int) ($stage['usage_count'] ?? 0);
+                                        $stageBobotBahan = $stage['bobot_bahan'] ?? null;
+                                        $stageCostShare = (float) ($stage['cost_share'] ?? 0);
+                                        $stageWeight = (float) ($stage['weight'] ?? 0);
+                                    @endphp
+                                    <tr
+                                        wire:key="stage-item-{{ $idx }}-{{ md5($stage['name']) }}"
+                                        data-stage="{{ mb_strtolower($stage['name']) }}"
+                                        x-show="!stageSearch.trim() || $el.dataset.stage.includes(stageSearch.trim().toLowerCase())"
+                                    >
+                                        <td class="text-center text-secondary small font-mono">{{ $loop->iteration }}</td>
+                                        <td>
+                                            <span class="small fw-semibold text-body d-block">{{ $stage['name'] }}</span>
+                                            <span class="extra-small text-secondary">{{ $stageUsageCount }} alokasi material</span>
+                                        </td>
+                                        <td class="text-end font-mono fw-semibold text-warning text-nowrap">
+                                            Rp {{ number_format($stageCost, 0, ',', '.') }}
+                                        </td>
+                                        <td class="text-end text-nowrap">
+                                            @if ($stageBobotBahan !== null)
+                                                <span class="font-mono small fw-semibold {{ $stageBobotBahan > 100 ? 'text-danger' : 'text-body' }}">
+                                                    {{ number_format((float) $stageBobotBahan, 1, ',', '.') }}%
+                                                </span>
+                                                <span class="d-block extra-small text-secondary">dari RAP</span>
+                                                <div class="progress rounded-pill bg-body-tertiary ms-auto mt-1" style="height: 4px; max-width: 110px;">
+                                                    <div class="progress-bar rounded-pill {{ $stageBobotBahan > 100 ? 'bg-danger' : 'bg-success' }}" style="width: {{ min(100, (float) $stageBobotBahan) }}%;"></div>
+                                                </div>
+                                            @else
+                                                <span class="font-mono small fw-semibold text-body">
+                                                    {{ number_format($stageCostShare, 1, ',', '.') }}%
+                                                </span>
+                                                <span class="d-block extra-small text-secondary">dari total biaya</span>
+                                            @endif
+                                        </td>
+                                        <td class="text-end">
+                                            @if ($canManageProgress && $house->status !== 'selesai')
+                                                <div class="input-group input-group-sm ms-auto" style="max-width: 125px;">
+                                                    <input
+                                                        type="number"
+                                                        step="0.01"
+                                                        min="0"
+                                                        max="100"
+                                                        value="{{ $stageWeight }}"
+                                                        wire:change="updateStageWeight({{ $idx }}, $event.target.value)"
+                                                        class="form-control form-control-sm text-end font-mono"
+                                                        style="min-height: 44px;"
+                                                        aria-label="Bobot fisik {{ $stage['name'] }}"
+                                                    />
+                                                    <span class="input-group-text font-mono">%</span>
+                                                </div>
+                                            @else
+                                                <span class="badge {{ $stageWeight > 0 ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary' }} font-mono small">
+                                                    {{ number_format($stageWeight, 1, ',', '.') }}%
+                                                </span>
+                                            @endif
+                                        </td>
+                                    </tr>
+                                @endforeach
+                                <tr x-show="stageSearch.trim() !== '' && !stageNames.some(n => n.toLowerCase().includes(stageSearch.trim().toLowerCase()))" x-cloak>
+                                    <td colspan="5" class="text-center py-3 text-secondary small">
+                                        Tidak ada tahapan pekerjaan yang cocok dengan pencarian.
+                                    </td>
+                                </tr>
+                            </tbody>
+                            <tfoot class="table-light border-top">
+                                <tr>
+                                    <td colspan="2" class="small fw-bold font-geist">Total Tersinkron</td>
+                                    <td class="text-end font-mono fw-bold text-warning text-nowrap">
+                                        Rp {{ number_format($house->total_material_cost, 0, ',', '.') }}
+                                    </td>
+                                    <td class="text-end font-mono small fw-bold text-nowrap">
+                                        @if ($bobotBahan !== null)
+                                            <span class="{{ $isOverBudget ? 'text-danger' : 'text-body' }}">{{ number_format($bobotBahan, 1, ',', '.') }}% dari RAP</span>
                                         @else
-                                            <input type="checkbox"
-                                                class="form-check-input m-0 flex-shrink-0"
-                                                style="width: 18px; height: 18px;"
-                                                disabled
-                                                {{ $isDone ? 'checked' : '' }}>
+                                            <span class="text-secondary fw-normal">RAP belum diatur</span>
                                         @endif
-                                        <span class="small fw-semibold text-truncate {{ $isDone ? 'text-body text-decoration-line-through text-opacity-75' : 'text-body' }}" title="{{ $stage['name'] }}">
-                                            {{ $stage['name'] }}
-                                        </span>
-                                    </label>
-                                    <div class="d-flex align-items-center gap-1 flex-shrink-0">
-                                        <span class="badge {{ $isDone ? 'bg-success text-white' : 'bg-secondary-subtle text-secondary' }} font-mono small">
-                                            {{ $stage['weight'] }}%
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
-                        @endforeach
+                                    </td>
+                                    <td class="text-end font-mono fw-bold text-success text-nowrap">
+                                        {{ number_format($bobotRumah, 1, ',', '.') }}%
+                                    </td>
+                                </tr>
+                            </tfoot>
+                        </table>
                     </div>
                 @endif
             </div>
@@ -265,16 +363,18 @@
                 $pastLogCount = $materialCount + $toolCount + $vendorServiceCount + $vendorRentalCount;
                 $warrantyLogCount = $warrantyMaterialCount + $warrantyToolCount;
             @endphp
-            <div class="house-log-period-tabs" role="group" aria-label="Bagian log rumah">
-                <button type="button" class="house-log-period-tab {{ $isWarrantyLog ? '' : 'active' }}" aria-pressed="{{ $isWarrantyLog ? 'false' : 'true' }}" wire:click="$set('activeTab', '{{ $isToolLog ? 'tool' : 'material' }}')">
-                    <span>Catatan lama</span>
-                    <span class="house-log-period-count">{{ $pastLogCount }}</span>
-                </button>
-                <button type="button" class="house-log-period-tab {{ $isWarrantyLog ? 'active' : '' }}" aria-pressed="{{ $isWarrantyLog ? 'true' : 'false' }}" wire:click="$set('activeTab', 'warranty-{{ $isToolLog ? 'tool' : 'material' }}')">
-                    <span>Catatan garansi</span>
-                    <span class="house-log-period-count">{{ $warrantyLogCount }}</span>
-                </button>
-            </div>
+            @unless ($house->isPublicWork())
+                <div class="house-log-period-tabs" role="group" aria-label="Bagian log rumah">
+                    <button type="button" class="house-log-period-tab {{ $isWarrantyLog ? '' : 'active' }}" aria-pressed="{{ $isWarrantyLog ? 'false' : 'true' }}" wire:click="$set('activeTab', '{{ $isToolLog ? 'tool' : 'material' }}')">
+                        <span>Catatan lama</span>
+                        <span class="house-log-period-count">{{ $pastLogCount }}</span>
+                    </button>
+                    <button type="button" class="house-log-period-tab {{ $isWarrantyLog ? 'active' : '' }}" aria-pressed="{{ $isWarrantyLog ? 'true' : 'false' }}" wire:click="$set('activeTab', 'warranty-{{ $isToolLog ? 'tool' : 'material' }}')">
+                        <span>Catatan garansi</span>
+                        <span class="house-log-period-count">{{ $warrantyLogCount }}</span>
+                    </button>
+                </div>
+            @endunless
 
             <div class="house-log-filters" role="group" aria-label="Jenis catatan">
                 <span class="small text-secondary">Tampilkan</span>
@@ -516,7 +616,15 @@
                             <label for="budget-amount-input" class="form-label font-semibold">Pagu Anggaran Material (Rp)</label>
                             <div class="input-group">
                                 <span class="input-group-text font-mono">Rp</span>
-                                <input id="budget-amount-input" type="number" step="any" min="0" wire:model="budgetAmount" class="form-control font-mono" placeholder="Contoh: 150000000" />
+                                <input
+                                    id="budget-amount-input"
+                                    type="text"
+                                    inputmode="numeric"
+                                    wire:model="budgetAmount"
+                                    x-on:input="$el.value = $el.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.')"
+                                    class="form-control font-mono"
+                                    placeholder="Contoh: 150.000.000"
+                                />
                             </div>
                             <div class="form-text">Masukkan total pagu biaya material (RAP) untuk unit ini.</div>
                             @error('budgetAmount') <span class="text-danger small" role="alert">{{ $message }}</span> @enderror
@@ -525,110 +633,6 @@
                     <div class="modal-footer border-top bg-body-tertiary rounded-bottom-4">
                         <button type="button" class="btn btn-secondary btn-sm fw-semibold" wire:click="$set('showBudgetModal', false)">Batal</button>
                         <button type="submit" class="btn btn-success btn-sm fw-semibold">Simpan Anggaran</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
-    @endteleport
-    @endif
-
-    <!-- Modal Atur Tahap & Bobot (Pengawas / Admin) -->
-    @if ($showStageModal)
-    @teleport('body')
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);" aria-modal="true" role="dialog" x-on:keydown.escape.window="$wire.set('showStageModal', false)">
-        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
-            <div class="modal-content border-0 shadow-lg rounded-4">
-                <div class="modal-header border-bottom">
-                    <h5 class="modal-title font-outfit fw-bold">Atur Tahapan &amp; Bobot Pekerjaan</h5>
-                    <button type="button" class="btn-close" wire:click="$set('showStageModal', false)" aria-label="Tutup modal"></button>
-                </div>
-                <form wire:submit="saveStages">
-                    <div class="modal-body py-4">
-                        <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3">
-                            <p class="text-secondary small mb-0">Total bobot semua tahapan harus berjumlah tepat <strong>100%</strong>.</p>
-                            <div class="d-flex gap-2">
-                                <button type="button" wire:click="resetDefaultStages" class="btn btn-outline-secondary btn-sm">
-                                    Template Default (9 Tahap)
-                                </button>
-                            </div>
-                        </div>
-
-                        @if ($otherHouses->isNotEmpty())
-                            <div class="mb-3">
-                                <label for="copy-stage-select" class="form-label small fw-bold text-secondary text-uppercase">Salin Tahapan dari Unit Lain</label>
-                                <select id="copy-stage-select" wire:model.live="copyStageHouseId" class="form-select form-select-sm">
-                                    <option value="">-- Pilih unit untuk disalin --</option>
-                                    @foreach ($otherHouses as $oh)
-                                        <option value="{{ $oh->id }}">{{ $oh->name }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-                        @endif
-
-                        @error('editableStages')
-                            <div class="alert alert-danger py-2 small mb-3" role="alert">{{ $message }}</div>
-                        @enderror
-
-                        <div class="table-responsive border rounded-3 mb-3">
-                            <table class="table table-hover align-middle mb-0 table-allow-wrap">
-                                <thead class="table-light small font-geist text-uppercase">
-                                    <tr>
-                                        <th style="width: 45px;">No.</th>
-                                        <th>Nama Tahapan</th>
-                                        <th style="width: 140px;" class="text-end">Bobot (%)</th>
-                                        <th style="width: 50px;" class="text-center">Aksi</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @php $calcTotal = 0; @endphp
-                                    @foreach ($editableStages as $idx => $stg)
-                                        @php $calcTotal += (float) ($stg['weight'] ?? 0); @endphp
-                                        <tr wire:key="edit-stage-row-{{ $idx }}">
-                                            <td class="text-secondary small font-mono">{{ $loop->iteration }}</td>
-                                            <td>
-                                                <input type="text" wire:model="editableStages.{{ $idx }}.name" class="form-control form-control-sm" placeholder="Nama tahapan..." required />
-                                                @error("editableStages.{$idx}.name") <span class="text-danger extra-small">{{ $message }}</span> @enderror
-                                            </td>
-                                            <td>
-                                                <div class="input-group input-group-sm">
-                                                    <input type="number" step="0.01" min="0.01" max="100" wire:model.blur="editableStages.{{ $idx }}.weight" class="form-control form-control-sm text-end font-mono" placeholder="0" required />
-                                                    <span class="input-group-text">%</span>
-                                                </div>
-                                                @error("editableStages.{$idx}.weight") <span class="text-danger extra-small">{{ $message }}</span> @enderror
-                                            </td>
-                                            <td class="text-center">
-                                                <button type="button" wire:click="removeStageRow({{ $idx }})" class="btn btn-sm btn-link text-danger p-0 text-decoration-none d-inline-flex align-items-center justify-content-center" style="min-width: 36px; min-height: 36px;" title="Hapus baris" aria-label="Hapus tahapan">
-                                                    <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708z"/></svg>
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    @endforeach
-                                </tbody>
-                                <tfoot class="table-light border-top">
-                                    <tr>
-                                        <td colspan="2" class="fw-bold font-geist text-end">Total Bobot:</td>
-                                        <td class="text-end font-mono fw-bold {{ abs($calcTotal - 100.0) <= 0.01 ? 'text-success' : 'text-danger' }}">
-                                            {{ number_format($calcTotal, 2, ',', '.') }}%
-                                        </td>
-                                        <td></td>
-                                    </tr>
-                                </tfoot>
-                            </table>
-                        </div>
-
-                        <div class="d-flex justify-content-between align-items-center">
-                            <button type="button" wire:click="addStageRow" class="btn btn-outline-success btn-sm font-semibold">
-                                + Tambah Tahapan
-                            </button>
-                            <span class="extra-small fw-semibold {{ abs($calcTotal - 100.0) <= 0.01 ? 'text-success' : 'text-danger' }}">
-                                {{ abs($calcTotal - 100.0) <= 0.01 ? 'Total bobot tepat 100%' : 'Total bobot harus tepat 100%' }}
-                            </span>
-                        </div>
-                    </div>
-                    <div class="modal-footer border-top bg-body-tertiary rounded-bottom-4">
-                        <button type="button" class="btn btn-secondary btn-sm fw-semibold" wire:click="$set('showStageModal', false)">Batal</button>
-                        <button type="submit" class="btn btn-success btn-sm fw-semibold">Simpan Perubahan</button>
                     </div>
                 </form>
             </div>
@@ -699,12 +703,20 @@
                         @endunless
                     </div>
 
-                    @if (!$house->isPublicWork() && in_array(auth()->user()->role, ['admin', 'logistik'], true))
+                    @if (!$house->isPublicWork() && in_array(auth()->user()->role, ['admin', 'logistik', 'pengawas'], true))
                         <div class="mt-3">
                             <label for="detail-house-budget" class="form-label font-semibold">Anggaran Material (RAP) <span class="text-secondary fw-normal small">(Opsional)</span></label>
                             <div class="input-group">
                                 <span class="input-group-text font-mono">Rp</span>
-                                <input id="detail-house-budget" type="number" step="any" min="0" wire:model="editMaterialBudget" class="form-control font-mono" placeholder="0" />
+                                <input
+                                    id="detail-house-budget"
+                                    type="text"
+                                    inputmode="numeric"
+                                    wire:model="editMaterialBudget"
+                                    x-on:input="$el.value = $el.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.')"
+                                    class="form-control font-mono"
+                                    placeholder="0"
+                                />
                             </div>
                             @error('editMaterialBudget') <span class="text-danger small" role="alert">{{ $message }}</span> @enderror
                         </div>

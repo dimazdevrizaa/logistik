@@ -124,7 +124,7 @@ class HouseCostDetailTest extends TestCase
             ->call('openBudgetModal')
             ->assertSet('showBudgetModal', true)
             ->set('copyBudgetHouseId', (string) $houseA->id)
-            ->assertSet('budgetAmount', '60000000')
+            ->assertSet('budgetAmount', '60.000.000')
             ->call('saveMaterialBudget')
             ->assertHasNoErrors()
             ->assertSet('showBudgetModal', false)

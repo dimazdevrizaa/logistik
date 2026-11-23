@@ -31,4 +31,9 @@ class Cluster extends Model
     {
         return $this->hasMany(ClusterExpense::class);
     }
+
+    public function materialLosses(): HasMany
+    {
+        return $this->hasMany(MaterialLoss::class);
+    }
 }

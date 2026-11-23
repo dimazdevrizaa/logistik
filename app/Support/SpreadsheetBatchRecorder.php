@@ -29,7 +29,7 @@ final class SpreadsheetBatchRecorder
                 ->whereIn('id', $houseIds)
                 ->orderBy('id')
                 ->lockForUpdate()
-                ->get(['id', 'name', 'status', 'warranty_expires_at']);
+                ->get(['id', 'category', 'name', 'status', 'warranty_expires_at']);
 
             if ($houses->count() !== count($houseIds)) {
                 throw ValidationException::withMessages([

@@ -4,6 +4,7 @@ namespace App\Livewire\Logistik;
 
 use App\Models\Cluster;
 use App\Models\ClusterExpense;
+use App\Support\ClusterMaterialLossCalculator;
 use App\Traits\WithTableSorting;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -110,6 +111,10 @@ class Clusters extends Component
             $this->addError('delete', 'Cluster tidak dapat dihapus selama masih memiliki rumah atau pekerjaan umum. Pindahkan rumah terlebih dahulu.');
             return;
         }
+        if ($cluster->materialLosses()->exists()) {
+            $this->addError('delete', 'Cluster tidak dapat dihapus karena memiliki riwayat catatan kerugian material.');
+            return;
+        }
 
         $this->confirmingId = $cluster->id;
         $this->showConfirmation = true;
@@ -121,6 +126,11 @@ class Clusters extends Component
         $cluster = Cluster::findOrFail($this->confirmingId);
         if ($cluster->allUnits()->exists()) {
             $this->addError('delete', 'Cluster tidak dapat dihapus selama masih memiliki rumah atau pekerjaan umum. Pindahkan rumah terlebih dahulu.');
+            $this->showConfirmation = false;
+            return;
+        }
+        if ($cluster->materialLosses()->exists()) {
+            $this->addError('delete', 'Cluster tidak dapat dihapus karena memiliki riwayat catatan kerugian material.');
             $this->showConfirmation = false;
             return;
         }
@@ -149,8 +159,14 @@ class Clusters extends Component
                     $materialDateFilter .= ' AND MONTH(mu.usage_date) = ?';
                     $expenseDateFilter .= ' AND MONTH(COALESCE(ce.start_date, ce.created_at)) = ?';
                 }
+                $lossExpr = ClusterMaterialLossCalculator::sqlClusterLossTotalExpression(
+                    'clusters.id',
+                    $yearFilter ? $year : null,
+                    $month,
+                );
                 $sql = '(SELECT COALESCE(SUM(mu.total_cost), 0) FROM material_usages mu JOIN houses h ON h.id = mu.house_id WHERE h.cluster_id = clusters.id AND mu.voided_at IS NULL'.$materialDateFilter.')'
-                    .' + (SELECT COALESCE(SUM(ce.amount), 0) FROM cluster_expenses ce WHERE ce.cluster_id = clusters.id AND ce.type IN (?, ?, ?)'.$expenseDateFilter.')';
+                    .' + (SELECT COALESCE(SUM(ce.amount), 0) FROM cluster_expenses ce WHERE ce.cluster_id = clusters.id AND ce.type IN (?, ?, ?)'.$expenseDateFilter.')'
+                    .' + '.$lossExpr['sql'];
                 $bindings = $yearFilter ? [$year] : [];
                 if ($month !== null) {
                     $bindings[] = $month;
@@ -162,6 +178,7 @@ class Clusters extends Component
                 if ($month !== null) {
                     $bindings[] = $month;
                 }
+                $bindings = [...$bindings, ...$lossExpr['bindings']];
 
                 $query->orderByRaw($sql.' '.$direction, $bindings);
             };
@@ -207,6 +224,9 @@ class Clusters extends Component
             ->paginate(10);
 
         if ($this->isCostPage) {
+            $scopedClusterIds = $user->canAccessAllClusters() ? null : $user->scopedClusterIds();
+            $lossSummary = ClusterMaterialLossCalculator::summarize($scopedClusterIds, $selectedYear);
+
             $materialTotals = DB::table('material_usages as mu')
                 ->join('houses as h', 'h.id', '=', 'mu.house_id')
                 ->whereNull('mu.voided_at')
@@ -247,6 +267,12 @@ class Clusters extends Component
                 $clusterMonths[$row->cluster_id][$row->month] = ($clusterMonths[$row->cluster_id][$row->month] ?? 0) + (float) $row->total;
                 $monthlyTotals[$row->month] += (float) $row->total;
             }
+            foreach ($lossSummary['monthly_totals'] as $lossClusterId => $monthsMap) {
+                foreach ($monthsMap as $month => $lossAmount) {
+                    $clusterMonths[$lossClusterId][$month] = ($clusterMonths[$lossClusterId][$month] ?? 0) + (float) $lossAmount;
+                    $monthlyTotals[$month] += (float) $lossAmount;
+                }
+            }
 
             $years = DB::table('material_usages as mu')
                 ->join('houses as h', 'h.id', '=', 'mu.house_id')
@@ -260,6 +286,7 @@ class Clusters extends Component
                     ->when(! $user->canAccessAllClusters(), fn ($query) => $query->whereIn('cluster_id', $user->scopedClusterIds()))
                     ->selectRaw('DISTINCT YEAR(COALESCE(start_date, created_at)) as yr')
                     ->pluck('yr'))
+                ->merge($lossSummary['years'])
                 ->filter()
                 ->map(fn ($year) => (int) $year)
                 ->push((int) now()->year)
@@ -268,6 +295,7 @@ class Clusters extends Component
                 ->values()
                 ->all();
 
+            $lossTotals = $lossSummary['cluster_totals'];
             foreach ($clusters->getCollection() as $cluster) {
                 $yearTotal = 0;
                 for ($month = 1; $month <= 12; $month++) {
@@ -276,10 +304,10 @@ class Clusters extends Component
                     $yearTotal += $amount;
                 }
                 $cluster->setAttribute('year_total', $yearTotal);
-                $cluster->setAttribute('all_time_total', (float) ($materialTotals[$cluster->id] ?? 0) + (float) ($expenseTotals[$cluster->id] ?? 0));
+                $cluster->setAttribute('all_time_total', (float) ($materialTotals[$cluster->id] ?? 0) + (float) ($expenseTotals[$cluster->id] ?? 0) + (float) ($lossTotals[$cluster->id] ?? 0));
             }
 
-            $totalSpent = $materialTotals->sum() + $expenseTotals->sum();
+            $totalSpent = $materialTotals->sum() + $expenseTotals->sum() + array_sum($lossTotals);
         }
 
         return view('livewire.logistik.clusters', [

@@ -59,8 +59,8 @@ class HouseCostDetail extends Component
     public function openBudgetModal(): void
     {
         abort_if($this->house->isPublicWork(), 403);
-        abort_unless(in_array(auth()->user()->role, ['admin', 'logistik']), 403);
-        $this->budgetAmount = $this->house->material_budget ? (string) $this->house->material_budget : '';
+        abort_unless(in_array(auth()->user()->role, ['admin', 'logistik', 'pengawas'], true), 403);
+        $this->budgetAmount = $this->house->material_budget ? number_format((float) $this->house->material_budget, 0, ',', '.') : '';
         $this->copyBudgetHouseId = '';
         $this->resetValidation('budgetAmount');
         $this->showBudgetModal = true;
@@ -69,16 +69,17 @@ class HouseCostDetail extends Component
     public function updatedCopyBudgetHouseId($value): void
     {
         abort_if($this->house->isPublicWork(), 403);
-        abort_unless(in_array(auth()->user()->role, ['admin', 'logistik']), 403);
+        abort_unless(in_array(auth()->user()->role, ['admin', 'logistik', 'pengawas'], true), 403);
         if ($value && ($source = House::forUser(auth()->user())->find($value))) {
-            $this->budgetAmount = $source->material_budget ? (string) $source->material_budget : '';
+            $this->budgetAmount = $source->material_budget ? number_format((float) $source->material_budget, 0, ',', '.') : '';
         }
     }
 
     public function saveMaterialBudget(): void
     {
         abort_if($this->house->isPublicWork(), 403);
-        abort_unless(in_array(auth()->user()->role, ['admin', 'logistik']), 403);
+        abort_unless(in_array(auth()->user()->role, ['admin', 'logistik', 'pengawas'], true), 403);
+        $this->budgetAmount = str_replace(',', '.', str_replace('.', '', trim((string) $this->budgetAmount)));
         $this->validate([
             'budgetAmount' => 'nullable|numeric|min:0|max:999999999999',
         ], [

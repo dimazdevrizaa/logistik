@@ -650,11 +650,16 @@ button.form-select {
 
 .sidebar .app-header > .btn-icon,
 .sidebar .user-profile-card a.btn-icon,
-.sidebar .user-profile-card button.btn-icon {
+.sidebar .user-profile-card button.btn-icon,
+.mobile-nav-dropdown-footer a.btn-icon,
+.mobile-nav-dropdown-footer button.btn-icon {
     min-width: 44px !important;
     min-height: 44px !important;
     width: 44px !important;
     height: 44px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
 }
 
 .management-card-table td[data-label="Aksi"] .btn,
@@ -1858,7 +1863,7 @@ html.is-rail-initial .user-profile-card > div,
     flex-wrap: wrap;
     align-items: center;
     column-gap: 0.5rem;
-    row-gap: 0;
+    row-gap: 0.5rem;
     border: 0;
     min-width: 0;
 }
@@ -1872,7 +1877,8 @@ html.is-rail-initial .user-profile-card > div,
 #cluster-expense-show-houses:checked + label,
 #cluster-expense-show-public-works:checked + label,
 #cluster-expense-show-rentals:checked + label,
-#cluster-expense-show-vendor-services:checked + label {
+#cluster-expense-show-vendor-services:checked + label,
+#cluster-expense-show-losses:checked + label {
     border-color: var(--bs-success-border-subtle);
     color: var(--bs-success-text-emphasis);
     background: var(--bs-success-bg-subtle);
@@ -1881,7 +1887,8 @@ html.is-rail-initial .user-profile-card > div,
 #cluster-expense-show-houses:checked + label .house-log-filter-count,
 #cluster-expense-show-public-works:checked + label .house-log-filter-count,
 #cluster-expense-show-rentals:checked + label .house-log-filter-count,
-#cluster-expense-show-vendor-services:checked + label .house-log-filter-count {
+#cluster-expense-show-vendor-services:checked + label .house-log-filter-count,
+#cluster-expense-show-losses:checked + label .house-log-filter-count {
     color: var(--bs-success-text-emphasis);
     background: rgba(var(--bs-success-rgb), 0.12);
 }
@@ -1893,7 +1900,8 @@ html.is-rail-initial .user-profile-card > div,
 #cluster-expense-show-houses:checked ~ .cluster-expense-table-panels .cluster-house-table-panel,
 #cluster-expense-show-public-works:checked ~ .cluster-expense-table-panels .cluster-public-work-table-panel,
 #cluster-expense-show-rentals:checked ~ .cluster-expense-table-panels .cluster-rental-table-panel,
-#cluster-expense-show-vendor-services:checked ~ .cluster-expense-table-panels .cluster-vendor-service-table-panel {
+#cluster-expense-show-vendor-services:checked ~ .cluster-expense-table-panels .cluster-vendor-service-table-panel,
+#cluster-expense-show-losses:checked ~ .cluster-expense-table-panels .cluster-loss-table-panel {
     display: block;
 }
 

@@ -185,7 +185,7 @@
                                             @if (($record->correction_count ?? 0) > 0)
                                                 <button type="button" wire:click="openReceiptHistory({{ $record->id }})" class="btn log-row-action log-row-action--quiet">Riwayat Koreksi</button>
                                             @endif
-                                            @if ((float) ($record->used_quantity ?? 0) === 0.0 && (float) ($record->reserved_quantity ?? 0) === 0.0 && (float) ($record->transferred_quantity ?? 0) === 0.0)
+                                            @if ((float) ($record->used_quantity ?? 0) === 0.0 && (float) ($record->reserved_quantity ?? 0) === 0.0 && (float) ($record->transferred_quantity ?? 0) === 0.0 && (float) ($record->lost_quantity ?? 0) === 0.0)
                                                 <button type="button" wire:click="openReceiptCancel({{ $record->id }})" class="btn log-row-action log-row-action--danger">Batalkan Masuk</button>
                                             @endif
                                         </div>
@@ -250,6 +250,10 @@
                                     <div class="alert alert-warning" role="status">
                                         {{ rtrim(rtrim(number_format($activeReceiptReserved, 2, ',', '.'), '0'), ',') }} {{ $activeReceipt->material?->unit }} sedang dicadangkan. Jumlah tidak dapat dikoreksi di bawah stok yang dicadangkan.
                                     </div>
+                                @elseif (($activeReceiptLost ?? 0) > 0)
+                                    <div class="alert alert-warning" role="status">
+                                        Sudah dicatat hilang {{ rtrim(rtrim(number_format($activeReceiptLost, 2, ',', '.'), '0'), ',') }} {{ $activeReceipt->material?->unit }}. Koreksi harga akan menghitung ulang kerugian cluster terkait, dan jumlah tidak dapat dikurangi di bawah total terpakai/hilang.
+                                    </div>
                                 @else
                                     <div class="alert alert-info" role="status">Batch belum digunakan. Jumlah dan harga dapat diperbarui langsung.</div>
                                 @endif
@@ -276,7 +280,7 @@
                                     @if (auth()->user()->hasWarehouseChoice())
                                     <div class="col-md-6">
                                         <label class="form-label" for="receipt-warehouse">Gudang</label>
-                                        <select id="receipt-warehouse" wire:model="receiptWarehouseId" class="form-select" @disabled($activeReceiptUsed > 0 || $activeReceiptTransferred > 0 || (float) $activeReceipt->available_quantity < (float) $activeReceipt->remaining_quantity)>
+                                        <select id="receipt-warehouse" wire:model="receiptWarehouseId" class="form-select" @disabled($activeReceiptUsed > 0 || $activeReceiptTransferred > 0 || ($activeReceiptLost ?? 0) > 0 || (float) $activeReceipt->available_quantity < (float) $activeReceipt->remaining_quantity)>
                                             @foreach ($warehouses as $warehouse)
                                                 <option value="{{ $warehouse->id }}">{{ $warehouse->name }}</option>
                                             @endforeach
@@ -336,7 +340,7 @@
                             @forelse ($receiptHistory as $adjustment)
                                 <div class="border-bottom pb-3 mb-3">
                                     <div class="d-flex justify-content-between gap-3 fw-semibold">
-                                        <span>{{ match($adjustment->field) { 'quantity_received' => 'Jumlah diterima', 'unit_price' => 'Harga batch', 'warehouse_id' => 'Gudang penerimaan', 'total_cost' => 'Biaya rumah', 'cancelled' => 'Pembatalan barang masuk', default => $adjustment->field } }}</span>
+                                        <span>{{ match($adjustment->field) { 'quantity_received' => 'Jumlah diterima', 'unit_price' => 'Harga batch', 'warehouse_id' => 'Gudang penerimaan', 'total_cost' => 'Biaya rumah', 'cancelled' => 'Pembatalan barang masuk', 'lost_stock' => 'Koreksi stok hilang', 'lost_stock_voided' => 'Pembatalan koreksi hilang', default => $adjustment->field } }}</span>
                                         @if ($adjustment->field !== 'warehouse_id')
                                             <span>{{ in_array($adjustment->field, ['unit_price', 'total_cost']) ? 'Rp ' : '' }}{{ number_format((float) $adjustment->before_value, in_array($adjustment->field, ['unit_price', 'total_cost']) ? 0 : 2, ',', '.') }} → {{ in_array($adjustment->field, ['unit_price', 'total_cost']) ? 'Rp ' : '' }}{{ number_format((float) $adjustment->after_value, in_array($adjustment->field, ['unit_price', 'total_cost']) ? 0 : 2, ',', '.') }}</span>
                                         @endif

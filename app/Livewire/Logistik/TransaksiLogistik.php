@@ -1473,7 +1473,7 @@ class TransaksiLogistik extends Component
             ->when($this->activeTab === 'spreadsheet', fn ($query) => $query->where(fn ($query) => $query->eligibleForAllocation()->orWhereHas('toolUsages', $activeLoans)))
             ->when(in_array($this->activeTab, ['allocation', 'material', 'tool'], true), fn ($query) => $query->eligibleForAllocation())
             ->when(! in_array($this->activeTab, ['return', 'spreadsheet', 'allocation', 'material', 'tool', 'vendor-service'], true), fn ($query) => $query->where('status', '!=', 'selesai'))
-            ->get(['id', 'cluster_id', 'category', 'name', 'house_code', 'type', 'status', 'warranty_expires_at'])
+            ->get(['id', 'cluster_id', 'category', 'name', 'house_code', 'type', 'status', 'warranty_expires_at', 'progress_stages'])
             ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values();
     }
 
@@ -1749,7 +1749,10 @@ class TransaksiLogistik extends Component
             ->whereNotNull('notes')->where('notes', '!=', '')->pluck('notes');
         $toolNotes = ToolUsageModel::whereHas('house', fn ($query) => $query->forUser(auth()->user()))
             ->whereNotNull('notes')->where('notes', '!=', '')->pluck('notes');
-        $peruntukkanOptions = $matNotes->merge($toolNotes)->unique()->filter()->values()->all();
+        $stageNames = $houses->flatMap(fn ($house) => collect($house->progress_stages ?? [])->pluck('name'))
+            ->map(fn ($name) => trim((string) $name))
+            ->filter();
+        $peruntukkanOptions = $matNotes->merge($toolNotes)->merge($stageNames)->unique()->filter()->values()->all();
         $pengambilOptions = MaterialUsageModel::whereHas('house', fn ($query) => $query->forUser(auth()->user()))
             ->whereNotNull('taken_by')->where('taken_by', '!=', '')
             ->distinct()->orderBy('taken_by')->pluck('taken_by')->all();

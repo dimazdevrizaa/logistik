@@ -20,34 +20,52 @@
 
         @if (session('success')) <div class="alert alert-success">{{ session('success') }}</div> @endif
         @error('parent_expense_id') <div class="alert alert-warning" role="alert">{{ $message }}</div> @enderror
+        @error('loss') <div class="alert alert-danger" role="alert">{{ $message }}</div> @enderror
 
-        <div class="row g-3 mb-3">
-            <div class="col-12 col-sm-6 col-xl-3">
-                <div class="card border-0 shadow-sm rounded-4 p-4 bg-body-tertiary h-100">
+        <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-5 g-3 mb-3">
+            <div class="col">
+                <div class="card border-0 shadow-sm rounded-4 p-3 p-xxl-4 bg-body-tertiary h-100 d-flex flex-column justify-content-between">
                     <div class="small text-secondary text-uppercase fw-bold mb-2">Total Biaya Rumah</div>
-                    <div class="fs-4 fw-black font-mono text-success">Rp {{ number_format($houseSubtotal, 0, ',', '.') }}</div>
-                    <div class="small text-secondary mt-2">Material yang sudah dipakai unit</div>
+                    <div>
+                        <div class="fs-5 fw-black font-mono text-success text-nowrap">Rp {{ number_format($houseSubtotal, 0, ',', '.') }}</div>
+                        <div class="small text-secondary mt-2">Material yang sudah dipakai unit</div>
+                    </div>
                 </div>
             </div>
-            <div class="col-12 col-sm-6 col-xl-3">
-                <div class="card border-0 shadow-sm rounded-4 p-4 bg-body-tertiary h-100">
+            <div class="col">
+                <div class="card border-0 shadow-sm rounded-4 p-3 p-xxl-4 bg-body-tertiary h-100 d-flex flex-column justify-content-between">
                     <div class="small text-secondary text-uppercase fw-bold mb-2">Total Biaya Pekerjaan Umum</div>
-                    <div class="fs-4 fw-black font-mono text-success">Rp {{ number_format($publicWorkSubtotal, 0, ',', '.') }}</div>
-                    <div class="small text-secondary mt-2">Material jalan, drainase, &amp; fasilitas</div>
+                    <div>
+                        <div class="fs-5 fw-black font-mono text-success text-nowrap">Rp {{ number_format($publicWorkSubtotal, 0, ',', '.') }}</div>
+                        <div class="small text-secondary mt-2">Material jalan, drainase, &amp; fasilitas</div>
+                    </div>
                 </div>
             </div>
-            <div class="col-12 col-sm-6 col-xl-3">
-                <div class="card border-0 shadow-sm rounded-4 p-4 bg-body-tertiary h-100">
+            <div class="col">
+                <div class="card border-0 shadow-sm rounded-4 p-3 p-xxl-4 bg-body-tertiary h-100 d-flex flex-column justify-content-between">
                     <div class="small text-secondary text-uppercase fw-bold mb-2">Total Sewa Jasa Vendor</div>
-                    <div class="fs-4 fw-black font-mono text-success">Rp {{ number_format($vendorServiceSubtotal, 0, ',', '.') }}</div>
-                    <div class="small text-secondary mt-2">Pekerjaan jasa vendor di cluster</div>
+                    <div>
+                        <div class="fs-5 fw-black font-mono text-success text-nowrap">Rp {{ number_format($vendorServiceSubtotal, 0, ',', '.') }}</div>
+                        <div class="small text-secondary mt-2">Pekerjaan jasa vendor di cluster</div>
+                    </div>
                 </div>
             </div>
-            <div class="col-12 col-sm-6 col-xl-3">
-                <div class="card border-0 shadow-sm rounded-4 p-4 bg-body-tertiary h-100">
+            <div class="col">
+                <div class="card border-0 shadow-sm rounded-4 p-3 p-xxl-4 bg-body-tertiary h-100 d-flex flex-column justify-content-between">
                     <div class="small text-secondary text-uppercase fw-bold mb-2">Total Sewa Alat Vendor</div>
-                    <div class="fs-4 fw-black font-mono text-success">Rp {{ number_format($vendorRentalSubtotal, 0, ',', '.') }}</div>
-                    <div class="small text-secondary mt-2">Penyewaan alat di cluster</div>
+                    <div>
+                        <div class="fs-5 fw-black font-mono text-success text-nowrap">Rp {{ number_format($vendorRentalSubtotal, 0, ',', '.') }}</div>
+                        <div class="small text-secondary mt-2">Penyewaan alat di cluster</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col">
+                <div class="card border-0 shadow-sm rounded-4 p-3 p-xxl-4 bg-body-tertiary h-100 d-flex flex-column justify-content-between">
+                    <div class="small text-secondary text-uppercase fw-bold mb-2">Kerugian Material</div>
+                    <div>
+                        <div class="fs-5 fw-black font-mono text-danger text-nowrap">Rp {{ number_format($materialLossSubtotal, 0, ',', '.') }}</div>
+                        <div class="small text-secondary mt-2">Material hilang (batch termahal per material)</div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -55,7 +73,7 @@
             <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2">
                 <div>
                     <div class="small text-secondary text-uppercase fw-bold">Total Keseluruhan</div>
-                    <div class="small text-secondary mt-1">Biaya rumah + pekerjaan umum + jasa vendor + sewa alat vendor</div>
+                    <div class="small text-secondary mt-1">Biaya rumah + pekerjaan umum + jasa vendor + sewa alat vendor + kerugian material</div>
                 </div>
                 <div class="fs-3 fw-black font-mono text-success">Rp {{ number_format($clusterTotal, 0, ',', '.') }}</div>
             </div>
@@ -64,29 +82,35 @@
         <fieldset class="cluster-expense-table-switch card border-0 shadow-sm rounded-4 p-4 bg-body-tertiary mb-4">
             <legend class="visually-hidden">Pilih jenis biaya cluster</legend>
             <span class="small text-secondary">Tampilkan</span>
-            <input type="radio" class="btn-check" name="cluster-expense-table" id="cluster-expense-show-houses" autocomplete="off" checked>
+            <input type="radio" class="btn-check" name="cluster-expense-table" id="cluster-expense-show-houses" autocomplete="off" @checked($activeSection === 'houses') x-on:change="$wire.set('activeSection', 'houses', false)">
             <label class="house-log-filter-button" for="cluster-expense-show-houses">
                 <svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#i-houses"/></svg>
                 <span>Rumah dalam cluster</span>
                 <span class="house-log-filter-count">{{ $houses->total() }}</span>
             </label>
-            <input type="radio" class="btn-check" name="cluster-expense-table" id="cluster-expense-show-public-works" autocomplete="off">
+            <input type="radio" class="btn-check" name="cluster-expense-table" id="cluster-expense-show-public-works" autocomplete="off" @checked($activeSection === 'public_works') x-on:change="$wire.set('activeSection', 'public_works', false)">
             <label class="house-log-filter-button" for="cluster-expense-show-public-works">
                 <svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#i-wrench"/></svg>
                 <span>Pekerjaan umum</span>
                 <span class="house-log-filter-count">{{ $publicWorks->count() }}</span>
             </label>
-            <input type="radio" class="btn-check" name="cluster-expense-table" id="cluster-expense-show-rentals" autocomplete="off">
+            <input type="radio" class="btn-check" name="cluster-expense-table" id="cluster-expense-show-rentals" autocomplete="off" @checked($activeSection === 'rentals') x-on:change="$wire.set('activeSection', 'rentals', false)">
             <label class="house-log-filter-button" for="cluster-expense-show-rentals">
                 <svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#i-truck"/></svg>
                 <span>Sewa alat vendor</span>
                 <span class="house-log-filter-count">{{ $rentalRows->count() }}</span>
             </label>
-            <input type="radio" class="btn-check" name="cluster-expense-table" id="cluster-expense-show-vendor-services" autocomplete="off">
+            <input type="radio" class="btn-check" name="cluster-expense-table" id="cluster-expense-show-vendor-services" autocomplete="off" @checked($activeSection === 'vendor_services') x-on:change="$wire.set('activeSection', 'vendor_services', false)">
             <label class="house-log-filter-button" for="cluster-expense-show-vendor-services">
                 <svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#i-journal-text"/></svg>
                 <span>Jasa vendor</span>
                 <span class="house-log-filter-count">{{ $vendorServiceRows->count() }}</span>
+            </label>
+            <input type="radio" class="btn-check" name="cluster-expense-table" id="cluster-expense-show-losses" autocomplete="off" @checked($activeSection === 'losses') x-on:change="$wire.set('activeSection', 'losses', false)">
+            <label class="house-log-filter-button" for="cluster-expense-show-losses">
+                <svg width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M8.982 1.566a1.13 1.13 0 0 0-1.96 0L.165 13.233c-.457.778.091 1.767.98 1.767h13.713c.889 0 1.438-.99.98-1.767zM8 5c.535 0 .954.462.9.995l-.35 3.507a.552.552 0 0 1-1.1 0L7.1 5.995A.905.905 0 0 1 8 5m.002 6a1 1 0 1 1 0 2 1 1 0 0 1 0-2"/></svg>
+                <span>Kerugian material</span>
+                <span class="house-log-filter-count">{{ $materialLossRows->count() }}</span>
             </label>
 
             <div class="cluster-expense-table-panels">
@@ -323,9 +347,123 @@
                             </table>
                     </div>
                 </div>
+
+                <div class="cluster-loss-table-panel">
+                    <div class="cluster-expense-panel-heading mb-3">
+                        <h2 class="h4 fw-bold mb-2 font-outfit">Kerugian material</h2>
+                        <p class="small text-secondary mb-0">Catatan koreksi stok material hilang yang dibebankan ke cluster ini. Jika satu material memiliki beberapa batch hilang, sistem tetap memotong stok semua batch dan hanya menghitung 1 batch dengan total kerugian terbesar.</p>
+                    </div>
+                    <div class="table-responsive cluster-expense-table-scroll" tabindex="0" role="region" aria-label="Daftar kerugian material cluster">
+                        <table class="table table-hover align-middle mb-0 cluster-expense-table table-allow-wrap">
+                            <thead class="table-light text-uppercase small font-geist">
+                                <tr>
+                                    <th class="text-nowrap">Tanggal</th>
+                                    <th class="text-nowrap">Material &amp; Batch</th>
+                                    <th class="text-end text-nowrap">Jumlah</th>
+                                    <th class="text-end text-nowrap">Kerugian</th>
+                                    <th class="text-nowrap">Status</th>
+                                    <th class="text-nowrap">Keterangan</th>
+                                    @if (in_array(auth()->user()->role, ['admin', 'logistik'], true))
+                                        <th class="text-end text-nowrap">Aksi</th>
+                                    @endif
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse ($materialLossRows as $loss)
+                                    @php
+                                        $lossWarehouseId = (int) ($loss->warehouse_id ?: $loss->stockIn?->warehouse_id);
+                                        $canVoidLoss = in_array(auth()->user()->role, ['admin', 'logistik'], true)
+                                            && auth()->user()->canAccessWarehouse($lossWarehouseId);
+                                    @endphp
+                                    <tr wire:key="cluster-material-loss-{{ $loss->id }}">
+                                        <td data-label="Tanggal" class="font-mono small text-secondary text-nowrap"><span class="cluster-expense-cell-value">{{ $loss->loss_date?->format('d/m/Y') ?? '-' }}</span></td>
+                                        <td data-label="Material & Batch" class="text-wrap">
+                                            <span class="cluster-expense-cell-value">
+                                                <span class="fw-semibold d-block text-body">{{ $loss->material?->name ?? 'Material dihapus' }}</span>
+                                                <span class="extra-small text-secondary d-block">{{ $loss->material?->code ? $loss->material->code.' · ' : '' }}{{ $loss->warehouse?->name ?? '-' }}</span>
+                                                <span class="extra-small font-mono text-secondary d-block">{{ $loss->stockIn?->entry_code ?? '-' }}</span>
+                                            </span>
+                                        </td>
+                                        <td data-label="Jumlah" class="text-end text-nowrap">
+                                            <span class="cluster-expense-cell-value">
+                                                <span class="font-mono fw-semibold d-block">{{ rtrim(rtrim(number_format((float) $loss->quantity, 2, ',', '.'), '0'), ',') }} {{ $loss->material?->unit }}</span>
+                                                <span class="extra-small font-mono text-secondary d-block">@ Rp {{ number_format((float) $loss->unit_price, 0, ',', '.') }}</span>
+                                            </span>
+                                        </td>
+                                        <td data-label="Kerugian" class="text-end font-mono fw-bold text-nowrap {{ $loss->is_counted ? 'text-danger' : 'text-secondary text-decoration-line-through' }}"><span class="cluster-expense-cell-value">Rp {{ number_format((float) $loss->total_cost, 0, ',', '.') }}</span></td>
+                                        <td data-label="Status" class="text-wrap">
+                                            <span class="cluster-expense-cell-value">
+                                                @if ($loss->is_counted)
+                                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Dihitung</span>
+                                                @else
+                                                    <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle text-wrap">Tidak dihitung (batch lebih murah)</span>
+                                                    @if ($loss->winning_entry_code)
+                                                        <span class="d-block extra-small text-secondary mt-1 text-break">Batch dihitung: {{ $loss->winning_entry_code }}</span>
+                                                    @endif
+                                                @endif
+                                            </span>
+                                        </td>
+                                        <td data-label="Keterangan" class="small text-wrap">
+                                            <span class="cluster-expense-cell-value">
+                                                <span class="fw-semibold text-body d-block">{{ $loss->user?->name ?? 'Pengguna dihapus' }}</span>
+                                                <span class="text-secondary d-block text-break">{{ $loss->reason }}</span>
+                                            </span>
+                                        </td>
+                                        @if (in_array(auth()->user()->role, ['admin', 'logistik'], true))
+                                            <td data-label="Aksi" class="text-end text-nowrap">
+                                                <span class="cluster-expense-cell-value">
+                                                    @if ($canVoidLoss)
+                                                        <button type="button" wire:click="confirmVoidLoss({{ $loss->id }})" class="btn log-row-action log-row-action--danger">Batalkan</button>
+                                                    @else
+                                                        <span class="extra-small text-secondary">-</span>
+                                                    @endif
+                                                </span>
+                                            </td>
+                                        @endif
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="{{ in_array(auth()->user()->role, ['admin', 'logistik'], true) ? 7 : 6 }}" class="cluster-expense-empty text-center py-5 text-secondary">Belum ada catatan kerugian material untuk cluster ini.</td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                            @if ($materialLossRows->isNotEmpty())
+                                <tfoot class="table-light border-top">
+                                    <tr>
+                                        <td colspan="3" class="text-end fw-bold small font-geist">Total Kerugian Material Dihitung:</td>
+                                        <td class="text-end font-mono fw-black text-danger text-nowrap">Rp {{ number_format($materialLossSubtotal, 0, ',', '.') }}</td>
+                                        <td colspan="{{ in_array(auth()->user()->role, ['admin', 'logistik'], true) ? 3 : 2 }}"></td>
+                                    </tr>
+                                </tfoot>
+                            @endif
+                        </table>
+                    </div>
+                </div>
             </div>
         </fieldset>
     </div>
+
+    @if($showVoidLossModal)
+        @teleport('body')
+        <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,.5)" aria-modal="true" role="dialog" wire:keydown.escape.window="$set('showVoidLossModal', false)">
+            <div class="modal-dialog modal-dialog-centered modal-sm">
+                <div class="modal-content border-0 shadow-lg rounded-4">
+                    <div class="modal-header border-bottom">
+                        <h5 class="modal-title font-outfit fw-bold">Batalkan Catatan Kerugian?</h5>
+                        <button type="button" class="btn-close btn-close-icon" wire:click="$set('showVoidLossModal', false)" aria-label="Tutup"><svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#i-x"/></svg></button>
+                    </div>
+                    <div class="modal-body py-3">
+                        <p class="text-secondary small mb-0">Stok batch akan dikembalikan sesuai jumlah hilang dan total kerugian cluster akan dihitung ulang.</p>
+                    </div>
+                    <div class="modal-footer border-top bg-body-tertiary rounded-bottom-4">
+                        <button type="button" class="btn btn-secondary btn-sm fw-semibold" style="min-height: 44px;" wire:click="$set('showVoidLossModal', false)">Tutup</button>
+                        <button type="button" class="btn btn-danger btn-sm fw-semibold" style="min-height: 44px;" wire:click="executeVoidLoss" wire:loading.attr="disabled" wire:target="executeVoidLoss">Ya, Batalkan</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        @endteleport
+    @endif
 
     @if($showModal)
         @teleport('body')

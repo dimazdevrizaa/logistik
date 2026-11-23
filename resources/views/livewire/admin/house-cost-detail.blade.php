@@ -72,7 +72,7 @@
             $bobotRumah = $house->bobot_rumah;
             $bobotBahan = $house->bobot_bahan;
             $isOverBudget = $bobotBahan !== null && $bobotBahan > 100;
-            $canManageBudget = in_array(auth()->user()->role, ['admin', 'logistik'], true) && ! $house->isPublicWork();
+            $canManageBudget = in_array(auth()->user()->role, ['admin', 'logistik', 'pengawas'], true) && ! $house->isPublicWork();
         @endphp
 
         <!-- Summary KPI Cards -->
@@ -397,10 +397,10 @@
                                     <span class="input-group-text font-mono">Rp</span>
                                     <input
                                         id="cost-budget-amount"
-                                        type="number"
-                                        step="any"
-                                        min="0"
+                                        type="text"
+                                        inputmode="numeric"
                                         wire:model="budgetAmount"
+                                        x-on:input="$el.value = $el.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.')"
                                         class="form-control font-mono"
                                         placeholder="0"
                                         autofocus

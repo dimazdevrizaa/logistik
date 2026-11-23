@@ -64,7 +64,9 @@
                             <option value="">Semua Status</option>
                             <option value="perencanaan">Perencanaan</option>
                             <option value="pembangunan">Pembangunan</option>
-                            <option value="selesai">Selesai</option>
+                            @unless ($isPublicWork)
+                                <option value="selesai">Selesai</option>
+                            @endunless
                         </select>
                     </div>
                     @if ($this->canPickCluster())
@@ -256,7 +258,6 @@
                                 <select id="house-status" wire:model="status" class="form-select">
                                     <option value="perencanaan">Perencanaan</option>
                                     <option value="pembangunan">Pembangunan</option>
-                                    <option value="selesai">Selesai</option>
                                 </select>
                                 @error('status') <span class="text-danger small" role="alert">{{ $message }}</span> @enderror
                             </div>
@@ -433,12 +434,20 @@
                         </div>
                     </div>
 
-                    @if (in_array(auth()->user()->role, ['admin', 'logistik']))
+                    @if (in_array(auth()->user()->role, ['admin', 'logistik', 'pengawas'], true))
                         <div class="mt-3">
                             <label for="house-material-budget" class="form-label font-semibold">Anggaran Material (RAP) <span class="text-secondary fw-normal small">(Opsional)</span></label>
                             <div class="input-group">
                                 <span class="input-group-text font-mono">Rp</span>
-                                <input id="house-material-budget" type="number" step="any" min="0" wire:model="material_budget" class="form-control font-mono" placeholder="0" />
+                                <input
+                                    id="house-material-budget"
+                                    type="text"
+                                    inputmode="numeric"
+                                    wire:model="material_budget"
+                                    x-on:input="$el.value = $el.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.')"
+                                    class="form-control font-mono"
+                                    placeholder="0"
+                                />
                             </div>
                             <div class="form-text">Pagu anggaran biaya material yang direncanakan.</div>
                             @error('material_budget') <span class="text-danger small" role="alert">{{ $message }}</span> @enderror

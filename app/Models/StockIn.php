@@ -86,6 +86,11 @@ class StockIn extends Model
         return $this->morphMany(InventoryAdjustment::class, 'adjustable');
     }
 
+    public function materialLosses(): HasMany
+    {
+        return $this->hasMany(MaterialLoss::class);
+    }
+
     public function scopeWithReservedQuantity(Builder $query): Builder
     {
         return $query->withSum('reservations as reserved_quantity', 'quantity');

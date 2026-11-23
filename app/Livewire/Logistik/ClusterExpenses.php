@@ -5,8 +5,10 @@ namespace App\Livewire\Logistik;
 use App\Models\Cluster;
 use App\Models\ClusterExpense;
 use App\Models\House;
+use App\Models\MaterialLoss;
 use App\Models\MaterialUsage;
 use App\Exports\ClusterCostsExport;
+use App\Support\ClusterMaterialLossCalculator;
 use App\Traits\WithTableSorting;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -51,6 +53,12 @@ class ClusterExpenses extends Component
     public ?int $parent_expense_id = null;
 
     public bool $showModal = false;
+
+    public string $activeSection = 'houses';
+
+    public bool $showVoidLossModal = false;
+
+    public ?int $voidingLossId = null;
 
 
 
@@ -225,6 +233,47 @@ class ClusterExpenses extends Component
         $this->resetValidation();
     }
 
+    public function confirmVoidLoss(int $lossId): void
+    {
+        $this->authorizeCluster($this->cluster);
+        $user = auth()->user();
+        abort_unless($user && in_array($user->role, ['admin', 'logistik'], true), 403);
+
+        $loss = MaterialLoss::where('cluster_id', $this->cluster->id)
+            ->active()
+            ->findOrFail($lossId);
+
+        $warehouseId = (int) ($loss->warehouse_id ?: $loss->stockIn()->value('warehouse_id'));
+        abort_if($warehouseId > 0 && ! $user->canAccessWarehouse($warehouseId), 403);
+
+        $this->resetValidation('loss');
+        $this->voidingLossId = $loss->id;
+        $this->showVoidLossModal = true;
+    }
+
+    public function executeVoidLoss(): void
+    {
+        $this->authorizeCluster($this->cluster);
+        $this->activeSection = 'losses';
+
+        if (! $this->voidingLossId) {
+            $this->showVoidLossModal = false;
+            return;
+        }
+
+        $loss = MaterialLoss::where('cluster_id', $this->cluster->id)->findOrFail($this->voidingLossId);
+
+        try {
+            ClusterMaterialLossCalculator::void($loss, auth()->user());
+            session()->flash('success', 'Catatan kerugian material dibatalkan dan stok batch dikembalikan ke persediaan.');
+        } catch (ValidationException $exception) {
+            $this->addError('loss', collect($exception->errors())->flatten()->first() ?? 'Gagal membatalkan catatan kerugian.');
+        } finally {
+            $this->showVoidLossModal = false;
+            $this->voidingLossId = null;
+        }
+    }
+
     public function render()
     {
         $this->authorizeCluster($this->cluster);
@@ -339,9 +388,12 @@ class ClusterExpenses extends Component
             ->where('houses.category', House::CATEGORY_PUBLIC_WORK)
             ->whereNull('material_usages.voided_at')
             ->sum('material_usages.total_cost');
-        $clusterTotal = $houseSubtotal + $publicWorkSubtotal + $vendorRentalSubtotal + $vendorServiceSubtotal;
+        $lossSummary = ClusterMaterialLossCalculator::rowsForCluster($this->cluster->id);
+        $materialLossRows = $lossSummary['rows'];
+        $materialLossSubtotal = $lossSummary['total'];
+        $clusterTotal = $houseSubtotal + $publicWorkSubtotal + $vendorRentalSubtotal + $vendorServiceSubtotal + $materialLossSubtotal;
 
-        return view('livewire.logistik.cluster-expenses', compact('rentalRows', 'houseSubtotal', 'publicWorkSubtotal', 'publicWorks', 'vendorRentalSubtotal', 'vendorServiceRows', 'vendorServiceSubtotal', 'clusterTotal', 'houses', 'years', 'selectedYear', 'monthlyTotals'))
+        return view('livewire.logistik.cluster-expenses', compact('rentalRows', 'houseSubtotal', 'publicWorkSubtotal', 'publicWorks', 'vendorRentalSubtotal', 'vendorServiceRows', 'vendorServiceSubtotal', 'materialLossRows', 'materialLossSubtotal', 'clusterTotal', 'houses', 'years', 'selectedYear', 'monthlyTotals'))
             ->layout('layouts.app', ['title' => 'Biaya Cluster: '.$this->cluster->name]);
     }
 

@@ -72,6 +72,11 @@ class Material extends Model
         return $this->hasMany(InventoryTransfer::class, 'destination_material_id');
     }
 
+    public function materialLosses(): HasMany
+    {
+        return $this->hasMany(MaterialLoss::class);
+    }
+
     public function hasTransactionHistory(): bool
     {
         return $this->stockIns()->exists()
@@ -79,7 +84,8 @@ class Material extends Model
             || MaterialToolRequest::where('material_id', $this->id)->exists()
             || $this->inventoryAdjustments()->exists()
             || $this->inventoryTransfers()->exists()
-            || $this->receivedInventoryTransfers()->exists();
+            || $this->receivedInventoryTransfers()->exists()
+            || $this->materialLosses()->exists();
     }
 
     public function hasActiveTransactions(): bool
@@ -91,6 +97,7 @@ class Material extends Model
             })->exists()
             || MaterialToolRequest::where('material_id', $this->id)->where('status', '!=', 'rejected')->exists()
             || $this->inventoryTransfers()->exists()
-            || $this->receivedInventoryTransfers()->exists();
+            || $this->receivedInventoryTransfers()->exists()
+            || $this->materialLosses()->whereNull('voided_at')->exists();
     }
 }

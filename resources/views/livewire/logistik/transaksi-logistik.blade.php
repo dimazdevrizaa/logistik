@@ -1266,7 +1266,7 @@
                 @php
                     $emptySearchHint = auth()->user()->hasClusterChoice() ? 'Coba kata kunci atau cluster lain.' : 'Coba kata kunci lain.';
                 @endphp
-                <p class="small text-secondary mb-0">{{ $activeTab === 'return' ? "Coba kata kunci lain. Hanya {$pickerUnitLabel} dengan peminjaman aktif yang ditampilkan." : (in_array($activeTab, ['allocation', 'material', 'tool', 'spreadsheet'], true) ? "{$emptySearchHint} " . ucfirst($pickerUnitLabel) . " selesai hanya ditampilkan selama masa garansi." : ($activeTab === 'vendor-service' ? $emptySearchHint : "{$emptySearchHint} " . ucfirst($pickerUnitLabel) . " yang sudah selesai tidak ditampilkan.")) }}</p>
+                <p class="small text-secondary mb-0">{{ $activeTab === 'return' ? "Coba kata kunci lain. Hanya {$pickerUnitLabel} dengan peminjaman aktif yang ditampilkan." : ($isPublicWorkPicker ? $emptySearchHint : (in_array($activeTab, ['allocation', 'material', 'tool', 'spreadsheet'], true) ? "{$emptySearchHint} " . ucfirst($pickerUnitLabel) . " selesai hanya ditampilkan selama masa garansi." : ($activeTab === 'vendor-service' ? $emptySearchHint : "{$emptySearchHint} " . ucfirst($pickerUnitLabel) . " yang sudah selesai tidak ditampilkan."))) }}</p>
             </div>
         @endforelse
     </div>

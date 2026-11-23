@@ -29,6 +29,7 @@ class ClusterCostsExport implements WithMultipleSheets
             new ClusterToolExport($this->cluster),
             new ClusterVendorServiceExport($this->cluster),
             new ClusterVendorRentalExport($this->cluster),
+            new ClusterMaterialLossExport($this->cluster),
         ];
     }
 }
